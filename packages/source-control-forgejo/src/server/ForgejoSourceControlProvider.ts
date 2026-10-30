@@ -139,6 +139,7 @@ const smithDiscovery = (
         })
       : providerAuth({
           status: "unauthenticated",
+          host: login && ForgejoCli.parseForgejoRemote(login.url)?.host,
           detail: "Authenticate this server with `smith auth login --hostname <server>`.",
         });
   },
@@ -234,7 +235,8 @@ export const makeDiscovery = Effect.gen(function* () {
         process,
         spec: smithDiscovery(remote),
       });
-      if (smith.status === "available" && smith.auth.status === "authenticated") return smith;
+      // Like fj, a smith login for the server is used even when it is rejected; gt never takes over.
+      if (smith.status === "available" && Option.isSome(smith.auth.host)) return smith;
       let accounts: SourceControlAuthProbeInput | undefined;
       const gt = yield* probeSourceControlProvider({
         cwd,
