@@ -58,6 +58,7 @@ export function WorktreesDirectoryRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["worktreesDirectory"]);
+  const managerMixed = useScopedSettingsMixed(["worktreeManager"]);
   const edited = useRef(false);
   const draft = useRef("");
   if (
@@ -72,9 +73,15 @@ export function WorktreesDirectoryRow() {
   return (
     <SettingsRow
       {...setting("storage-worktrees-location")}
-      description={gt(
-        "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
-      )}
+      description={
+        !managerMixed && settings.worktreeManager === "worktrunk"
+          ? gt(
+              "Used only for checkouts Worktrunk can't create, such as a detached commit or a sparse checkout. Worktrunk's own configuration decides where other worktrees go. Leave empty to use the T3 home folder.",
+            )
+          : gt(
+              "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
+            )
+      }
       serverScoped
       settingKeys={["worktreesDirectory"]}
       resetAction={
@@ -133,7 +140,7 @@ export function WorktreeManagerRow() {
     <SettingsRow
       {...setting("worktree-manager")}
       description={gt(
-        "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location is then ignored.",
+        "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.",
       )}
       serverScoped
       settingKeys={["worktreeManager"]}
