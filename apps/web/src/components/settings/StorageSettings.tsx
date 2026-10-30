@@ -113,6 +113,60 @@ export function WorktreesDirectoryRow() {
   );
 }
 
+const WORKTREE_MANAGER_LABELS = { git: "Git", worktrunk: "Worktrunk" } as const;
+
+export function WorktreeManagerRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["worktreeManager"]);
+  if (
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
+    )
+  )
+    return null;
+
+  return (
+    <SettingsRow
+      {...setting("worktree-manager")}
+      description={gt(
+        "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location is then ignored.",
+      )}
+      serverScoped
+      settingKeys={["worktreeManager"]}
+      resetAction={
+        mixed || settings.worktreeManager !== "git" ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset worktree manager to default")}
+            onClick={() => updateSettings({ worktreeManager: "git" })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={mixed ? null : settings.worktreeManager}
+          onValueChange={(next) => {
+            if (next === "git" || next === "worktrunk") updateSettings({ worktreeManager: next });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt("Worktree manager")}>
+            <SelectValue>
+              {mixed ? gt("Mixed") : WORKTREE_MANAGER_LABELS[settings.worktreeManager]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
+            <SelectItem value="worktrunk">{WORKTREE_MANAGER_LABELS.worktrunk}</SelectItem>
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 type SaveOptions = Parameters<ReturnType<typeof useUpdateScopedSettings>>[1];
 
 function RetentionControl({
