@@ -6641,6 +6641,48 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  const defaultWorktreePath = Effect.fnUntraced(function* (
+    cwd: string,
+    targetBranch: string,
+    worktreesDirectory: string | undefined,
+  ) {
+    // Resolve sub/.. before taking the basename.
+    const repoName = path.basename(path.resolve(cwd));
+    const parentDir = resolveWorktreesDirectory(
+      worktreesDirectory ?? "",
+      worktreesDir,
+      path,
+      yield* HostProcess.HomeDirectory,
+    );
+    if (parentDir === null) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.createWorktree",
+        command: "git worktree add",
+        cwd,
+        detail: `The worktree location "${worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.`,
+      });
+    }
+    const identity = `${yield* readGitCommonDir(cwd)}\0${targetBranch}`;
+    const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
+    // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
+    let prefix = "";
+    for (const character of targetBranch.replace(/\//g, "-")) {
+      if (Buffer.byteLength(prefix + character) > 23) break;
+      prefix += character;
+    }
+    const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
+    // The name is stable per branch, so a folder left by an earlier worktree must not block it.
+    let worktreePath = basePath;
+    for (
+      let suffix = 2;
+      yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false));
+      suffix++
+    ) {
+      worktreePath = `${basePath}-${suffix}`;
+    }
+    return worktreePath;
+  });
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -6672,45 +6714,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
     const targetBranch = input.newRefName ?? input.refName;
-    // Resolve sub/.. before taking the basename.
-    const repoName = path.basename(path.resolve(input.cwd));
-    let worktreePath = input.path;
-    if (worktreePath == null) {
-      const parentDir = resolveWorktreesDirectory(
-        options?.worktreesDirectory ?? "",
-        worktreesDir,
-        path,
-        yield* HostProcess.HomeDirectory,
-      );
-      if (parentDir === null) {
-        return yield* new GitCommandError({
-          operation: "GitVcsDriver.createWorktree",
-          command: "git worktree add",
-          cwd: input.cwd,
-          detail: `The worktree location "${options?.worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.`,
-        });
-      }
-      const identity = `${yield* readGitCommonDir(input.cwd)}\0${targetBranch}`;
-      const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
-      // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
-      let prefix = "";
-      for (const character of targetBranch.replace(/\//g, "-")) {
-        if (Buffer.byteLength(prefix + character) > 23) break;
-        prefix += character;
-      }
-      const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
-      // The name is stable per branch, so a folder left by an earlier worktree must not block it.
-      worktreePath = basePath;
-      for (
-        let suffix = 2;
-        yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false));
-        suffix++
-      ) {
-        worktreePath = `${basePath}-${suffix}`;
-      }
-    }
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
-    worktreePath = path.resolve(input.cwd, worktreePath);
+    const worktreePath = path.resolve(
+      input.cwd,
+      input.path ??
+        (yield* defaultWorktreePath(input.cwd, targetBranch, options?.worktreesDirectory)),
+    );
     // Read before the branch exists, so a missing pattern file leaves nothing behind.
     const sparsePatterns = yield* readWorktreeSparsePatterns(input.cwd, input.refName);
     const newRefName = input.newRefName;
