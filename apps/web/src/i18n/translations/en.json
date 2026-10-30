@@ -67,7 +67,7 @@
   "9596ea2497ab3328": "Add a Bitbucket token in Settings → Source control & issues.",
   "671c73d3ed8f966e": "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.",
   "6af062189346cfa1": ["Install the Origin CLI with ", ["install"], ", then run ", ["login"], "."],
-  "795d518c8f085157": ["Install ", ["fj"], " 0.6 or later from ", ["fjUrl"], " and run ", ["fjLogin"], ", or install ", ["gt"], " 2.0 or later from ", ["gtUrl"], " and run ", ["gtLogin"], " for each Forgejo or Gitea server."],
+  "ba76f4327ded0099": ["Install ", ["fj"], " 0.6 or later from ", ["fjUrl"], " and run ", ["fjLogin"], ", install ", ["smith"], " from ", ["smithUrl"], " and run ", ["smithLogin"], ", or install ", ["gt"], " 2.0 or later from ", ["gtUrl"], " and run ", ["gtLogin"], " for each Forgejo or Gitea server."],
   "b7670144df114730": ["Install the GitCafe CLI with ", ["install"], ", then run ", ["login"], ", save a token in Settings, or set ", ["variable"], " on the server."],
   "95195e5e89d4070e": ["Install the TanStack Source CLI with ", ["install"], ", then run ", ["login"], ", save a token in Settings, or set ", ["variable"], " on the server."],
   "178bd873eaeb52d1": "On",

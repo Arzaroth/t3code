@@ -259,7 +259,7 @@ const INSTALL_HINTS = [
     "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.",
   ),
   msg`Install the Origin CLI with ${{ install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`" }}, then run ${{ login: "`origin auth login`" }}.`,
-  msg`Install ${{ fj: "`fj`" }} 0.6 or later from ${{ fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli" }} and run ${{ fjLogin: "`fj --host <server-url> auth add-token`" }}, or install ${{ gt: "`gt`" }} 2.0 or later from ${{ gtUrl: "https://gitea.com/gitea/cli" }} and run ${{ gtLogin: "`gt auth login --host <server-url>`" }} for each Forgejo or Gitea server.`,
+  msg`Install ${{ fj: "`fj`" }} 0.6 or later from ${{ fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli" }} and run ${{ fjLogin: "`fj --host <server-url> auth add-token`" }}, install ${{ smith: "smith" }} from ${{ smithUrl: "https://github.com/Arzaroth/smith" }} and run ${{ smithLogin: "`smith auth login --hostname <server>`" }}, or install ${{ gt: "`gt`" }} 2.0 or later from ${{ gtUrl: "https://gitea.com/gitea/cli" }} and run ${{ gtLogin: "`gt auth login --host <server-url>`" }} for each Forgejo or Gitea server.`,
   msg`Install the GitCafe CLI with ${{ install: "`bun install -g @gitcafe/cli`" }}, then run ${{ login: "`cafe auth login --host https://git.cafe/api`" }}, save a token in Settings, or set ${{ variable: "CAFE_TOKEN" }} on the server.`,
   msg`Install the TanStack Source CLI with ${{ install: "`curl -fsSL https://source.tanstack.com/install | sh`" }}, then run ${{ login: "`src auth login --web --hostname source.tanstack.com`" }}, save a token in Settings, or set ${{ variable: "SRC_TOKEN" }} on the server.`,
 ];

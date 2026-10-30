@@ -73,7 +73,7 @@
   "9596ea2497ab3328": "Dodaj token Bitbucketa w Ustawienia → Kontrola wersji i zgłoszenia.",
   "671c73d3ed8f966e": "Dodaj adres URL swojego serwera Bitbucket i token dostępu HTTP w Ustawienia → Kontrola wersji i zgłoszenia.",
   "6af062189346cfa1": ["Zainstaluj CLI Origin poleceniem ", ["install"], ", a następnie wykonaj ", ["login"], "."],
-  "795d518c8f085157": ["Zainstaluj ", ["fj"], " 0.6 lub nowszy z ", ["fjUrl"], " i uruchom ", ["fjLogin"], ", albo zainstaluj ", ["gt"], " 2.0 lub nowszy z ", ["gtUrl"], " i uruchom ", ["gtLogin"], " dla każdego serwera Forgejo lub Gitea."],
+  "ba76f4327ded0099": ["Zainstaluj ", ["fj"], " 0.6 lub nowszy z ", ["fjUrl"], " i uruchom ", ["fjLogin"], ", zainstaluj ", ["smith"], " z ", ["smithUrl"], " i uruchom ", ["smithLogin"], " albo zainstaluj ", ["gt"], " 2.0 lub nowszy z ", ["gtUrl"], " i uruchom ", ["gtLogin"], " dla każdego serwera Forgejo lub Gitea."],
   "b7670144df114730": ["Zainstaluj CLI GitCafe poleceniem ", ["install"], ", a następnie wykonaj ", ["login"], ", zapisz token w Ustawieniach albo ustaw ", ["variable"], " na serwerze."],
   "95195e5e89d4070e": ["Zainstaluj CLI TanStack Source poleceniem ", ["install"], ", a następnie wykonaj ", ["login"], ", zapisz token w Ustawieniach albo ustaw ", ["variable"], " na serwerze."],
   "178bd873eaeb52d1": "Włączone",

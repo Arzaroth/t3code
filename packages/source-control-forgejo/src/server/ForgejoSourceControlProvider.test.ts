@@ -1094,6 +1094,15 @@ it.effect("sends a repository named without its server where Settings says it go
               return Effect.succeed(
                 processOutput("", { exitCode: ChildProcessSpawner.ExitCode(2) }),
               );
+            if (input.command === "smith")
+              return Effect.fail(
+                new VcsProcessSpawnError({
+                  operation: input.operation,
+                  command: input.command,
+                  cwd: input.cwd,
+                  cause: new Error("smith not found"),
+                }),
+              );
             asked.push(input.args[0] ?? "");
             return Effect.succeed(
               processOutput(
@@ -1234,6 +1243,15 @@ it.effect(
           process: {
             run: (input) => {
               if (input.command === "git") return Effect.succeed(processOutput(""));
+              if (input.command === "smith")
+                return Effect.fail(
+                  new VcsProcessSpawnError({
+                    operation: input.operation,
+                    command: input.command,
+                    cwd: input.cwd,
+                    cause: new Error("smith not found"),
+                  }),
+                );
               assert.strictEqual(input.command, "gt");
               if (version === "answered" && input.args[0] === "version")
                 return Effect.succeed(processOutput("gt version 2.0.0 (2026-11-18)"));
@@ -1653,6 +1671,15 @@ it.effect(
                         }),
                       );
                     }
+                    if (input.command === "smith")
+                      return Effect.fail(
+                        new VcsProcessSpawnError({
+                          operation: input.operation,
+                          command: input.command,
+                          cwd: input.cwd,
+                          cause: new Error("smith not found"),
+                        }),
+                      );
                     assert.strictEqual(input.command, "gt");
                     return Effect.succeed(
                       input.args[0] === "version"
