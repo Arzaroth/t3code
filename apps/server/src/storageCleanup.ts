@@ -1287,13 +1287,18 @@ const make = Effect.gen(function* () {
     });
     const worktreePathReason = Effect.fn("StorageCleanup.worktreePathReason")(function* (
       worktreePath: string,
+      workspaceRoot: string | null,
     ) {
       // Allow symlinked parents, never a symlinked worktree directory.
       const realPath = yield* fs.realPath(worktreePath);
       const realParent = yield* fs.realPath(path.dirname(worktreePath));
       if (realPath !== path.join(realParent, path.basename(worktreePath)))
         return "worktree is a symbolic link";
-      if (!roots.some((root) => inside(root, realPath)))
+      if (
+        !roots.some((root) => inside(root, realPath)) &&
+        (workspaceRoot === null ||
+          !(yield* git.isWorktrunkWorktree({ cwd: workspaceRoot, path: worktreePath })))
+      )
         return "outside the managed worktree folder";
       const linked = yield* isLinkedWorktree(worktreePath).pipe(
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
@@ -1309,7 +1314,7 @@ const make = Effect.gen(function* () {
         settingsChanged: Effect.Effect<boolean, ServerSettingsError>,
       ) {
         const reason =
-          (yield* worktreePathReason(checkoutPath)) ??
+          (yield* worktreePathReason(checkoutPath, null)) ??
           ((yield* branchChanged(checkoutPath, undefined))
             ? "repository or branch changed"
             : null) ??
@@ -1756,7 +1761,7 @@ const make = Effect.gen(function* () {
             }),
           );
         }
-        const pathReason = yield* worktreePathReason(worktreePath);
+        const pathReason = yield* worktreePathReason(worktreePath, project.workspaceRoot);
         if (pathReason !== null) return keep(pathReason);
         if (yield* containsProjectRoot(worktreePaths, [project, ...snapshot.projects]))
           return keep("contains a project checkout");
@@ -1928,7 +1933,7 @@ const make = Effect.gen(function* () {
         yield* withWorkspaceLease(
           worktreePath,
           Effect.gen(function* () {
-            const pathReason = yield* worktreePathReason(worktreePath);
+            const pathReason = yield* worktreePathReason(worktreePath, project.workspaceRoot);
             if (pathReason !== null) return keep(pathReason);
             const blockedWhileMeasuring = yield* blockedSinceCheck();
             if (blockedWhileMeasuring !== null) return keep(blockedWhileMeasuring);
@@ -1953,15 +1958,23 @@ const make = Effect.gen(function* () {
             if (settings.worktreeKeepWhen === "tracked-changes" && !submodules.force)
               yield* cleanupGit(worktreePath, ["clean", "-ffdx"], "git clean");
             const adminDir = yield* worktreeAdminDir(worktreePath);
-            yield* removeLinkedWorktree({
-              operation: "StorageCleanup.cleanupGit",
-              cwd: repository,
-              worktreePath,
-              // Git requires force for submodules; recursive checks above cannot make removal atomic.
-              force: submodules.force,
-              execute: git.execute,
-              run: (args, cwd) => cleanupGit(cwd, [...args], "git worktree remove"),
-            }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
+            // Git requires force for submodules; recursive checks above cannot make removal atomic.
+            yield* (
+              (yield* git.isWorktrunkWorktree({ cwd: repository, path: worktreePath }))
+                ? git.removeWorktree({
+                    cwd: repository,
+                    path: worktreePath,
+                    force: submodules.force,
+                  })
+                : removeLinkedWorktree({
+                    operation: "StorageCleanup.cleanupGit",
+                    cwd: repository,
+                    worktreePath,
+                    force: submodules.force,
+                    execute: git.execute,
+                    run: (args, cwd) => cleanupGit(cwd, [...args], "git worktree remove"),
+                  })
+            ).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
             entries.push({ ...entry, outcome: "removed", reason: sentence(removalReason), bytes });
             yield* gitManager.invalidateStatus(project.workspaceRoot);
             // Preserve branch/path so ProviderTurnStartService can recreate the checkout on resume.
