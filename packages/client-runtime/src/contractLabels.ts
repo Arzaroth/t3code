@@ -307,11 +307,14 @@ const INSTALL_HINTS = [
     login: "`origin auth login`",
   }),
   msg(
-    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {gt} 2.0 or later from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
+    "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, install {smith} from {smithUrl} and run {smithLogin}, or install {gt} 2.0 or later from {gtUrl} and run {gtLogin} for each Forgejo or Gitea server.",
     {
       fj: "`fj`",
       fjUrl: "https://codeberg.org/forgejo-contrib/forgejo-cli",
       fjLogin: "`fj --host <server-url> auth add-token`",
+      smith: "smith",
+      smithUrl: "https://github.com/Arzaroth/smith",
+      smithLogin: "`smith auth login --hostname <server>`",
       gt: "`gt`",
       gtUrl: "https://gitea.com/gitea/cli",
       gtLogin: "`gt auth login --host <server-url>`",

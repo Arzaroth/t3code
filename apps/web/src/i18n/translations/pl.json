@@ -56,7 +56,7 @@
   "929a11e234f6e5d9": "Zainstaluj narzędzia wiersza poleceń Azure ({cli}), a następnie włącz obsługę Azure DevOps poleceniem {command}.",
   "ad599e9de33538dd": "Dodaj token Bitbucketa w Ustawienia → Kontrola wersji i zgłoszenia.",
   "d810ecd91e8cf9d0": "Zainstaluj CLI Origin poleceniem {install}, a następnie wykonaj {login}.",
-  "1a04c8d36a7b29d3": "Zainstaluj {fj} 0.6 lub nowszy z {fjUrl} i uruchom {fjLogin}, albo zainstaluj {gt} 2.0 lub nowszy z {gtUrl} i uruchom {gtLogin} dla każdego serwera Forgejo lub Gitea.",
+  "4843908ed4141c36": "Zainstaluj {fj} 0.6 lub nowszy z {fjUrl} i uruchom {fjLogin}, zainstaluj {smith} z {smithUrl} i uruchom {smithLogin} albo zainstaluj {gt} 2.0 lub nowszy z {gtUrl} i uruchom {gtLogin} dla każdego serwera Forgejo lub Gitea.",
   "d026a85e2e50e675": "Zainstaluj CLI GitCafe poleceniem {install}, a następnie wykonaj {login}, zapisz token w Ustawieniach albo ustaw {variable} na serwerze.",
   "22d3c0c48a34b5b3": "Zainstaluj CLI TanStack Source poleceniem {install}, a następnie wykonaj {login}, zapisz token w Ustawieniach albo ustaw {variable} na serwerze.",
   "756c80ad262ef315": "Oczekiwanie w pierwotnym wątku",

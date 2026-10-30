@@ -106,7 +106,7 @@ export const discovery = {
       : null;
   },
   installHint:
-    "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server.",
+    "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, install smith from https://github.com/Arzaroth/smith and run `smith auth login --hostname <server>`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server.",
 } satisfies SourceControlCliDiscoverySpec;
 
 export const makeDiscovery = Effect.gen(function* () {
@@ -197,6 +197,35 @@ export const makeDiscovery = Effect.gen(function* () {
         }
         return fj;
       }
+      const smith = yield* probeSourceControlProvider({
+        cwd,
+        process,
+        spec: {
+          ...discovery,
+          executable: "smith",
+          versionArgs: ["--version"],
+          rejectedVersionMeansMissing: false,
+          authArgs: ["auth", "status"],
+          parseAuth: (result) => {
+            const smithLogins = ForgejoCli.parseSmithLogins(result.stdout);
+            const smithLogin =
+              (remote && ForgejoCli.matchForgejoLogin(smithLogins, remote)) ||
+              smithLogins.find((entry) => entry.default === "true") ||
+              smithLogins[0];
+            return smithLogin?.valid === "true"
+              ? providerAuth({
+                  status: "authenticated",
+                  account: smithLogin.user,
+                  host: ForgejoCli.parseForgejoRemote(smithLogin.url)?.host,
+                })
+              : providerAuth({
+                  status: "unauthenticated",
+                  detail: "Authenticate this server with `smith auth login --hostname <server>`.",
+                });
+          },
+        },
+      });
+      if (smith.status === "available" && smith.auth.status === "authenticated") return smith;
       let accounts: SourceControlAuthProbeInput | undefined;
       const gt = yield* probeSourceControlProvider({
         cwd,
@@ -209,10 +238,13 @@ export const makeDiscovery = Effect.gen(function* () {
           },
         },
       });
-      // Discovery keeps the install hint only for an absent executable; a slow or broken fj
-      // explains itself better than gt's install advice.
-      const fjAbsent = fj.status === "missing" && fj.installHint === discovery.installHint;
-      if (gt.status !== "available") return fjAbsent ? gt : fj;
+      if (gt.status !== "available") {
+        // Discovery keeps the install hint only for an absent executable; a slow or broken CLI
+        // explains itself better than gt's install advice.
+        const absent = (probe: typeof fj) =>
+          probe.status === "missing" && probe.installHint === discovery.installHint;
+        return !absent(fj) ? fj : !absent(smith) ? smith : gt;
+      }
       const servers = new Set(
         ForgejoCli.parseForgejoLogins(accounts?.stdout ?? "").map((login) => login.url),
       );
@@ -243,7 +275,7 @@ export const makeDiscovery = Effect.gen(function* () {
         const remote = ForgejoCli.parseForgejoRemote(input.context.remoteUrl);
         if (!remote) return null;
         let failure: ForgejoCli.ForgejoCliError | undefined;
-        for (const command of ["fj", "gt"] as const) {
+        for (const command of ["fj", "smith", "gt"] as const) {
           const logins = yield* listLogins({
             cwd: input.cwd,
             command,
@@ -652,8 +684,8 @@ export const make = Effect.gen(function* () {
       function* (input) {
         const repo = yield* cli.resolveRepository(input);
         const pull = yield* getPull(input);
-        if (repo.command === "fj") {
-          // fj checkout cannot target a repository outside the local remotes.
+        if (repo.command === "fj" || repo.command === "smith") {
+          // fj and smith check out only from the local remotes; the pull request may live elsewhere.
           const urls = yield* request(
             { ...input, path: repositoryPath(repo.repository) },
             RepositorySchema,
