@@ -14,6 +14,7 @@ import {
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
+import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -122,13 +123,30 @@ export function WorktreesDirectoryRow() {
 
 const WORKTREE_MANAGER_LABELS = { git: "Git", worktrunk: "Worktrunk" } as const;
 
+const worktrunkDiscoveryAtom = environmentAtomList("web-worktrunk-discovery", (environmentId) =>
+  sourceControlEnvironment.discovery({ environmentId, input: {} }),
+);
+
 export function WorktreeManagerRow() {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const { connectedEnvironments } = useSettingsScope();
+  const { connectedEnvironments, targets } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["worktreeManager"]);
+  const discoveries = useAtomValue(
+    worktrunkDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
+  );
+  const missing = targets.filter((_, index) => {
+    const discovery = discoveries[index];
+    return discovery?._tag === "Success" && discovery.value.worktrunkAvailable === false;
+  });
+  const missingLabels = missing.flatMap((target) => {
+    const environment = connectedEnvironments.find(
+      (candidate) => candidate.environmentId === target.environmentId,
+    );
+    return environment ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)] : [];
+  });
   if (
     connectedEnvironments.some(
       (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
@@ -139,9 +157,15 @@ export function WorktreeManagerRow() {
   return (
     <SettingsRow
       {...setting("worktree-manager")}
-      description={gt(
+      description={`${gt(
         "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.",
-      )}
+      )}${
+        missing.length === 0
+          ? ""
+          : targets.length === 1
+            ? ` ${gt("wt was not found on this machine.")}`
+            : ` ${gt("wt was not found on {machines}.", { machines: missingLabels.join(", ") })}`
+      }`}
       serverScoped
       settingKeys={["worktreeManager"]}
       resetAction={
@@ -166,7 +190,12 @@ export function WorktreeManagerRow() {
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
-            <SelectItem value="worktrunk">{WORKTREE_MANAGER_LABELS.worktrunk}</SelectItem>
+            <SelectItem
+              value="worktrunk"
+              disabled={missing.length > 0 && missing.length === targets.length}
+            >
+              {WORKTREE_MANAGER_LABELS.worktrunk}
+            </SelectItem>
           </SelectPopup>
         </Select>
       }
