@@ -165,6 +165,7 @@ export const make = Effect.gen(function* () {
           ),
           sourceControlProviders: sourceControlProviders.discover,
           worktrunkAvailable: isExecutableOnPath(worktrunkCommand(platform)),
+          twigAvailable: isExecutableOnPath("git-twig"),
         },
         { concurrency: "unbounded" },
       ),
