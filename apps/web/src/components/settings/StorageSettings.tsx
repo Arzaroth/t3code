@@ -138,16 +138,25 @@ export function WorktreeManagerRow() {
   const discoveries = useAtomValue(
     worktreeManagerDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
   );
-  const missing = targets.filter((_, index) => {
-    const discovery = discoveries[index];
-    return discovery?._tag === "Success" && discovery.value.worktrunkAvailable === false;
-  });
-  const missingLabels = missing.flatMap((target) => {
-    const environment = connectedEnvironments.find(
-      (candidate) => candidate.environmentId === target.environmentId,
-    );
-    return environment ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)] : [];
-  });
+  const missingOn = (key: "worktrunkAvailable" | "twigAvailable") => {
+    const missing = targets.filter((_, index) => {
+      const discovery = discoveries[index];
+      return discovery?._tag === "Success" && discovery.value[key] === false;
+    });
+    const labels = missing.flatMap((target) => {
+      const environment = connectedEnvironments.find(
+        (candidate) => candidate.environmentId === target.environmentId,
+      );
+      return environment ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)] : [];
+    });
+    return {
+      none: missing.length > 0 && missing.length === targets.length,
+      some: missing.length > 0,
+      labels: labels.join(", "),
+    };
+  };
+  const worktrunk = missingOn("worktrunkAvailable");
+  const twig = missingOn("twigAvailable");
   if (
     connectedEnvironments.some(
       (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
@@ -160,12 +169,20 @@ export function WorktreeManagerRow() {
       {...setting("worktree-manager")}
       description={`${gt(
         "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.",
+      )} ${gt(
+        "Twig creates them in Worktree location with git twig, which shares file contents copy-on-write.",
       )}${
-        missing.length === 0
+        !worktrunk.some
           ? ""
           : targets.length === 1
             ? ` ${gt("wt was not found on this machine.")}`
-            : ` ${gt("wt was not found on {machines}.", { machines: missingLabels.join(", ") })}`
+            : ` ${gt("wt was not found on {machines}.", { machines: worktrunk.labels })}`
+      }${
+        !twig.some
+          ? ""
+          : targets.length === 1
+            ? ` ${gt("git twig was not found on this machine.")}`
+            : ` ${gt("git twig was not found on {machines}.", { machines: twig.labels })}`
       }`}
       serverScoped
       settingKeys={["worktreeManager"]}
@@ -181,7 +198,8 @@ export function WorktreeManagerRow() {
         <Select
           value={mixed ? null : settings.worktreeManager}
           onValueChange={(next) => {
-            if (next === "git" || next === "worktrunk") updateSettings({ worktreeManager: next });
+            if (next === "git" || next === "worktrunk" || next === "twig")
+              updateSettings({ worktreeManager: next });
           }}
         >
           <SelectTrigger size="sm" aria-label={gt("Worktree manager")}>
@@ -191,11 +209,11 @@ export function WorktreeManagerRow() {
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
-            <SelectItem
-              value="worktrunk"
-              disabled={missing.length > 0 && missing.length === targets.length}
-            >
+            <SelectItem value="worktrunk" disabled={worktrunk.none}>
               {WORKTREE_MANAGER_LABELS.worktrunk}
+            </SelectItem>
+            <SelectItem value="twig" disabled={twig.none}>
+              {WORKTREE_MANAGER_LABELS.twig}
             </SelectItem>
           </SelectPopup>
         </Select>
