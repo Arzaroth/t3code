@@ -8583,6 +8583,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             const args = command.args.map(String);
             yield* Ref.update(calls, (all) => [...all, args]);
             const target = args.at(-1) ?? "";
+            if (target === "feature/unapproved")
+              return makeFailedHandle(
+                "▲ repo needs approval to execute 1 command:\n✗ Cannot prompt for approval in non-interactive environment\n↳ To skip prompts in CI/CD, add --yes; to pre-approve commands, run wt config approvals add\n",
+              );
             if (args.includes("remove")) {
               yield* runGit(["worktree", "remove", "--force", target]);
               return makeSuccessfulHandle("[]");
@@ -8652,6 +8656,15 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           `worktree-path = "${worktreePath.replaceAll("\\", "\\\\")}"`,
         ]);
         assert.equal(yield* fileSystem.exists(worktreePath), true);
+
+        const unapproved = yield* driver
+          .createWorktree(
+            { cwd, path: null, refName: initialBranch, newRefName: "feature/unapproved" },
+            { manager: "worktrunk" },
+          )
+          .pipe(Effect.flip);
+        assert.match(unapproved.detail, /run wt config approvals add/);
+        assert.notMatch(unapproved.detail, /--yes/);
       }),
     );
 
