@@ -6798,12 +6798,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const targetBranch = input.newRefName ?? input.refName;
     // Read before the branch exists, so a missing pattern file leaves nothing behind.
     const sparsePatterns = yield* readWorktreeSparsePatterns(input.cwd, input.refName);
-    // Worktrunk makes a new branch from any other target, reads `{` in a path as a template, and
-    // has no sparse checkout.
-    const useWorktrunk =
-      options?.manager === "worktrunk" &&
-      sparsePatterns === null &&
-      !input.path?.includes("{") &&
+    const manager = sparsePatterns === null ? (options?.manager ?? "git") : "git";
+    const onLocalBranch =
+      manager !== "git" &&
       (input.newRefName != null ||
         (yield* executeGit(
           "GitVcsDriver.createWorktree.isLocalBranch",
@@ -6811,6 +6808,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ["show-ref", "--verify", "--quiet", `refs/heads/${input.refName}`],
           { allowNonZeroExit: true },
         )).exitCode === 0);
+    // Worktrunk makes a new branch from any other target, reads `{` in a path as a template, and
+    // has no sparse checkout.
+    const useWorktrunk = manager === "worktrunk" && onLocalBranch && !input.path?.includes("{");
+    // Twig hands `--lock` to a plain Git checkout, losing the copy-on-write clone.
+    const useTwig = manager === "twig";
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
     const gitWorktreePath = useWorktrunk
       ? null
@@ -6822,7 +6824,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const addHelp =
-      newRefName && gitWorktreePath !== null
+      newRefName && gitWorktreePath !== null && !useTwig
         ? yield* executeGit(
             "GitVcsDriver.createWorktree.capabilities",
             input.cwd,
@@ -6887,24 +6889,31 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       checkoutCache !== undefined &&
       options?.fastCheckout === true &&
       sparsePatterns === null &&
-      gitWorktreePath !== null;
+      gitWorktreePath !== null &&
+      !useTwig;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
-    const stockCheckout = executeGitWithStableDiagnostics(
+    const addWorktree = executeGitWithStableDiagnostics(
       "GitVcsDriver.createWorktree",
       input.cwd,
       [
         "-c",
         `checkout.workers=${checkoutWorkers}`,
-        "worktree",
-        "add",
-        ...(sparsePatterns === null ? [] : ["--no-checkout"]),
-        ...(lockReason ? ["--lock", "--reason", lockReason] : []),
-        "--",
-        worktreePath,
-        checkoutRef,
+        // Twig only clones copy-on-write for a detached or new branch checkout, so a branch is
+        // checked out detached and switched to afterwards.
+        ...(useTwig
+          ? ["twig", "new", ...(onLocalBranch ? ["--detach"] : []), worktreePath, checkoutRef]
+          : [
+              "worktree",
+              "add",
+              ...(sparsePatterns === null ? [] : ["--no-checkout"]),
+              ...(lockReason ? ["--lock", "--reason", lockReason] : []),
+              "--",
+              worktreePath,
+              checkoutRef,
+            ]),
       ],
       {
-        fallbackErrorDetail: "git worktree add failed",
+        fallbackErrorDetail: useTwig ? "git twig new failed" : "git worktree add failed",
         // Large checkouts and post-checkout hooks can legitimately run for many
         // minutes; a fixed deadline kills them and leaves an orphaned worktree.
         timeoutMs: null,
@@ -6914,6 +6923,32 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ...(sparsePatterns === null ? checkoutProgressOptions : {}),
       },
     );
+    const stockCheckout = useTwig
+      ? // Twig falls back to a full Git checkout when the destination's parent is missing.
+        fileSystem
+          .makeDirectory(path.dirname(worktreePath), { recursive: true })
+          .pipe(
+            Effect.ignore,
+            Effect.andThen(addWorktree),
+            Effect.andThen(
+              onLocalBranch
+                ? executeGit("GitVcsDriver.createWorktree.switchBranch", worktreePath, [
+                    "switch",
+                    checkoutRef,
+                  ]).pipe(
+                    Effect.tapError(() =>
+                      executeGit(
+                        "GitVcsDriver.createWorktree.removeDetached",
+                        input.cwd,
+                        ["worktree", "remove", "--force", worktreePath],
+                        { allowNonZeroExit: true },
+                      ),
+                    ),
+                  )
+                : Effect.void,
+            ),
+          )
+      : addWorktree;
     const sparseCheckout =
       sparsePatterns === null
         ? Effect.void
