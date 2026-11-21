@@ -123,8 +123,9 @@ export function WorktreesDirectoryRow() {
 
 const WORKTREE_MANAGER_LABELS = { git: "Git", worktrunk: "Worktrunk" } as const;
 
-const worktrunkDiscoveryAtom = environmentAtomList("web-worktrunk-discovery", (environmentId) =>
-  sourceControlEnvironment.discovery({ environmentId, input: {} }),
+const worktreeManagerDiscoveryAtom = environmentAtomList(
+  "web-worktree-manager-discovery",
+  (environmentId) => sourceControlEnvironment.discovery({ environmentId, input: {} }),
 );
 
 export function WorktreeManagerRow() {
@@ -135,7 +136,7 @@ export function WorktreeManagerRow() {
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["worktreeManager"]);
   const discoveries = useAtomValue(
-    worktrunkDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
+    worktreeManagerDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
   );
   const missing = targets.filter((_, index) => {
     const discovery = discoveries[index];
