@@ -8657,6 +8657,70 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("checks branches out through git twig detached, then switches to them", () =>
+      Effect.gen(function* () {
+        const pathService = yield* Path.Path;
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const worktreesDirectory = yield* makeTmpDir("twig-worktrees-");
+        const calls = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([]);
+        const parentsExisted = yield* Ref.make<ReadonlyArray<boolean>>([]);
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        // Stands in for git-twig, which forwards to `git worktree add`.
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (!ChildProcess.isStandardCommand(command) || command.command !== "git")
+              return yield* delegate.spawn(command);
+            const commandArgs = command.args.map(String);
+            const twig = commandArgs.indexOf("twig");
+            if (twig === -1 || commandArgs[twig + 1] !== "new")
+              return yield* delegate.spawn(command);
+            const args = commandArgs.slice(twig + 2);
+            yield* Ref.update(calls, (all) => [...all, args]);
+            const parentExisted = yield* fileSystem.exists(pathService.dirname(args.at(-2) ?? ""));
+            yield* Ref.update(parentsExisted, (all) => [...all, parentExisted]);
+            return yield* delegate.spawn(
+              ChildProcess.make("git", ["worktree", "add", ...args], command.options),
+            );
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+
+        const created = yield* driver.createWorktree(
+          { cwd, path: null, refName: initialBranch, newRefName: "feature/twig" },
+          { manager: "twig", worktreesDirectory },
+        );
+        assert.deepEqual((yield* Ref.get(calls))[0], [
+          "--detach",
+          created.worktree.path,
+          "feature/twig",
+        ]);
+        assert.deepEqual(yield* Ref.get(parentsExisted), [true]);
+        assert.equal(
+          yield* git(created.worktree.path, ["rev-parse", "--abbrev-ref", "HEAD"]),
+          "feature/twig",
+        );
+
+        const taken = pathService.join(worktreesDirectory, "taken");
+        yield* driver
+          .createWorktree({ cwd, path: taken, refName: "feature/twig" }, { manager: "twig" })
+          .pipe(Effect.flip);
+        assert.notInclude(yield* git(cwd, ["worktree", "list", "--porcelain"]), taken);
+
+        const commit = yield* git(cwd, ["rev-parse", "HEAD"]);
+        const detachedPath = pathService.join(worktreesDirectory, "detached");
+        yield* driver.createWorktree(
+          { cwd, path: detachedPath, refName: commit },
+          { manager: "twig" },
+        );
+        assert.deepEqual((yield* Ref.get(calls))[2], [detachedPath, commit]);
+      }),
+    );
+
     it.effect("keeps generated worktree folders short without changing long branch names", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;

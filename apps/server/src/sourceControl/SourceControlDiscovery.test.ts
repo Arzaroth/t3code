@@ -178,6 +178,7 @@ it.effect("reports every hosting integration in registry order with its sign-in"
       ],
     );
     assert.equal(result.worktrunkAvailable, true);
+    assert.equal(result.twigAvailable, true);
   }).pipe(
     Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery()))),
     Effect.provideService(SpawnExecutableResolution, onPath),
