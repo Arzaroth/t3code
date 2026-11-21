@@ -525,10 +525,12 @@ const decodeWorktrunkSwitchResult = decodeJsonResult(Schema.Struct({ path: Schem
 
 // Worktrunk marks its own error lines with ✗; hook output around them can echo anything.
 function worktrunkFailureDetail(stderr: string, fallback: string): string {
-  const line = stderr
-    .replace(/\u001b\[[0-9;]*m/g, "")
-    .split("\n")
-    .findLast((entry) => entry.trimStart().startsWith("✗"));
+  const lines = stderr.replace(/\u001b\[[0-9;]*m/g, "").split("\n");
+  // wt's own hint suggests --yes, which T3 deliberately never passes.
+  if (lines.some((entry) => entry.includes("needs approval to execute"))) {
+    return "This repository's Worktrunk hooks need approval. Review them in .config/wt.toml, then run wt config approvals add in the repository.";
+  }
+  const line = lines.findLast((entry) => entry.trimStart().startsWith("✗"));
   return line === undefined ? fallback : line.trim().slice(0, 500);
 }
 
@@ -6727,7 +6729,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ]),
       "switch",
       "--no-cd",
-      "--yes",
       "--format",
       "json",
       branch,
@@ -7634,7 +7635,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       "remove",
       "--foreground",
       "--no-delete-branch",
-      "--yes",
       "--format",
       "json",
       ...(force ? ["--force"] : []),

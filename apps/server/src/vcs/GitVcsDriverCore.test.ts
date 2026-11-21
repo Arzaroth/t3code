@@ -8612,7 +8612,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.deepEqual((yield* Ref.get(calls))[0], [
           "switch",
           "--no-cd",
-          "--yes",
           "--format",
           "json",
           "feature/wt",
@@ -8639,7 +8638,6 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           "remove",
           "--foreground",
           "--no-delete-branch",
-          "--yes",
           "--format",
           "json",
           worktreePath,
