@@ -8,6 +8,7 @@ export const WORKTREE_MANAGER_LABELS: Record<WorktreeManager, string> = {
   git: "Git",
   worktrunk: "Worktrunk",
   twig: "Twig",
+  clove: "Clove",
 };
 
 /** The environments, out of the given ones, whose server could not find `wt`. */
