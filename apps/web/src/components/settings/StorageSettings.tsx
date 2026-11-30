@@ -79,9 +79,13 @@ export function WorktreesDirectoryRow() {
           ? gt(
               "Used only for checkouts Worktrunk can't create, such as a detached commit or a sparse checkout. Worktrunk's own configuration decides where other worktrees go. Leave empty to use the T3 home folder.",
             )
-          : gt(
-              "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
-            )
+          : !managerMixed && settings.worktreeManager === "clove"
+            ? gt(
+                "Used only for checkouts Clove can't create, such as a detached commit, a sparse checkout, or a repository without clove init. Clove decides where its clones go. Leave empty to use the T3 home folder.",
+              )
+            : gt(
+                "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
+              )
       }
       serverScoped
       settingKeys={["worktreesDirectory"]}
@@ -143,7 +147,7 @@ export function WorktreeManagerRow() {
   const discoveries = useAtomValue(
     worktreeManagerDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
   );
-  const missingOn = (key: "worktrunkAvailable" | "twigAvailable") => {
+  const missingOn = (key: "worktrunkAvailable" | "twigAvailable" | "cloveAvailable") => {
     const missing = targets.filter((_, index) => {
       const discovery = discoveries[index];
       return discovery?._tag === "Success" && discovery.value[key] === false;
@@ -162,6 +166,7 @@ export function WorktreeManagerRow() {
   };
   const worktrunk = missingOn("worktrunkAvailable");
   const twig = missingOn("twigAvailable");
+  const clove = missingOn("cloveAvailable");
   if (
     connectedEnvironments.some(
       (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
@@ -176,6 +181,8 @@ export function WorktreeManagerRow() {
         "Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.",
       )} ${gt(
         "Twig creates them in Worktree location with git twig, which shares file contents copy-on-write.",
+      )} ${gt(
+        "Clove clones them from a golden image with dependencies installed, in repositories set up with clove init. Elsewhere Git creates them.",
       )}${
         !worktrunk.some
           ? ""
@@ -188,6 +195,12 @@ export function WorktreeManagerRow() {
           : targets.length === 1
             ? ` ${gt("git twig was not found on this machine.")}`
             : ` ${gt("git twig was not found on {machines}.", { machines: twig.labels })}`
+      }${
+        !clove.some
+          ? ""
+          : targets.length === 1
+            ? ` ${gt("clove was not found on this machine.")}`
+            : ` ${gt("clove was not found on {machines}.", { machines: clove.labels })}`
       }`}
       serverScoped
       settingKeys={["worktreeManager"]}
@@ -203,7 +216,7 @@ export function WorktreeManagerRow() {
         <Select
           value={mixed ? null : settings.worktreeManager}
           onValueChange={(next) => {
-            if (next === "git" || next === "worktrunk" || next === "twig")
+            if (next === "git" || next === "worktrunk" || next === "twig" || next === "clove")
               updateSettings({ worktreeManager: next });
           }}
         >
@@ -219,6 +232,9 @@ export function WorktreeManagerRow() {
             </SelectItem>
             <SelectItem value="twig" disabled={twig.none}>
               {WORKTREE_MANAGER_LABELS.twig}
+            </SelectItem>
+            <SelectItem value="clove" disabled={clove.none}>
+              {WORKTREE_MANAGER_LABELS.clove}
             </SelectItem>
           </SelectPopup>
         </Select>
