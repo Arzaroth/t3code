@@ -8668,6 +8668,102 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("creates and removes clones through Clove, and uses Git before clove init", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const cloveHome = yield* makeTmpDir("clove-home-");
+        const worktreesDirectory = yield* makeTmpDir("clove-fallback-");
+        const initialized = yield* Ref.make(true);
+        const calls = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([]);
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const runGit = (args: ReadonlyArray<string>) =>
+          delegate
+            .spawn(ChildProcess.make("git", [...args], { cwd }))
+            .pipe(Effect.flatMap((handle) => handle.exitCode));
+        const failWith = (error: string) =>
+          ChildProcessSpawner.makeHandle({
+            ...makeFailedHandle(""),
+            stdout: Stream.encodeText(Stream.make(`${JSON.stringify({ error })}\n`)),
+          });
+        // Stands in for clove: clones under its own folder, worktree changes through Git.
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (!ChildProcess.isStandardCommand(command) || command.command !== "clove")
+              return yield* delegate.spawn(command);
+            const args = command.args.map(String);
+            yield* Ref.update(calls, (all) => [...all, args]);
+            const golden = yield* Ref.get(initialized);
+            if (args[1] === "status")
+              return makeSuccessfulHandle(JSON.stringify({ golden: golden ? {} : null }));
+            const target = args.at(-1) ?? "";
+            if (args[1] === "rm") {
+              if (
+                !args.includes("--force") &&
+                (yield* fileSystem.exists(pathService.join(target, "draft.txt")))
+              )
+                return failWith("`feature-clove` has uncommitted changes");
+              yield* runGit(["worktree", "remove", "--force", target]);
+              return makeSuccessfulHandle("{}");
+            }
+            if (!golden) return failWith("repo has no golden image yet; run `clove init` first");
+            const path = pathService.join(cloveHome, target.replace(/\//g, "-"), "repo");
+            yield* runGit(["worktree", "add", path, target]);
+            return makeSuccessfulHandle(`${JSON.stringify({ path, mounted: true }, null, 2)}\n`);
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+
+        const created = yield* driver.createWorktree(
+          { cwd, path: null, refName: initialBranch, newRefName: "feature/clove" },
+          { manager: "clove", worktreesDirectory },
+        );
+        const worktreePath = pathService.join(cloveHome, "feature-clove", "repo");
+        assert.equal(created.worktree.path, worktreePath);
+        assert.deepEqual((yield* Ref.get(calls))[0], [
+          "--json",
+          "new",
+          "--no-cd",
+          "--no-fetch",
+          "feature/clove",
+        ]);
+        assert.equal(yield* driver.isRecordedWorktree({ cwd, path: worktreePath }), true);
+
+        yield* fileSystem.writeFileString(pathService.join(worktreePath, "draft.txt"), "draft");
+        const dirty = yield* driver.removeWorktree({ cwd, path: worktreePath }).pipe(Effect.flip);
+        assert.match(dirty.detail, /uncommitted changes/);
+        yield* driver.removeWorktree({ cwd, path: worktreePath, force: true });
+        assert.equal(yield* fileSystem.exists(worktreePath), false);
+        assert.deepEqual((yield* Ref.get(calls))[2], [
+          "--json",
+          "rm",
+          "--keep-branch",
+          "--force",
+          worktreePath,
+        ]);
+
+        yield* Ref.set(initialized, false);
+        const fallback = yield* driver.createWorktree(
+          { cwd, path: null, refName: initialBranch, newRefName: "feature/plain" },
+          { manager: "clove", worktreesDirectory },
+        );
+        assert.isTrue(fallback.worktree.path.startsWith(worktreesDirectory));
+        assert.equal(
+          yield* git(fallback.worktree.path, ["branch", "--show-current"]),
+          "feature/plain",
+        );
+        assert.equal(
+          yield* driver.isRecordedWorktree({ cwd, path: fallback.worktree.path }),
+          false,
+        );
+      }),
+    );
+
     it.effect("checks branches out through git twig detached, then switches to them", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
