@@ -57,7 +57,7 @@ import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { gitConfigEnv, serverGitConfigEnv, unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache } from "./worktreeCheckoutCache.ts";
 import { removeLinkedWorktree, WORKTREE_REMOVE_TIMEOUT_MS } from "./worktreeRemoval.ts";
-import { resolveWorktreesDirectory, worktrunkWorktreeConfigKey } from "../worktreesDirectory.ts";
+import { resolveWorktreesDirectory, worktreeManagerConfigKey } from "../worktreesDirectory.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -6704,13 +6704,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return worktreePath;
   });
 
-  const isWorktrunkWorktree: GitVcsDriver.GitVcsDriver["Service"]["isWorktrunkWorktree"] = (
-    input,
-  ) =>
-    readConfigValue(
-      input.cwd,
-      worktrunkWorktreeConfigKey(path.resolve(input.cwd, input.path)),
-    ).pipe(
+  const isRecordedWorktree: GitVcsDriver.GitVcsDriver["Service"]["isRecordedWorktree"] = (input) =>
+    readConfigValue(input.cwd, worktreeManagerConfigKey(path.resolve(input.cwd, input.path))).pipe(
       Effect.map((value) => value === "worktrunk"),
       Effect.orElseSucceed(() => false),
     );
@@ -6760,7 +6755,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const worktreePath = path.resolve(cwd, created.success.path);
     yield* writeConfigValue({
       cwd,
-      key: worktrunkWorktreeConfigKey(worktreePath),
+      key: worktreeManagerConfigKey(worktreePath),
       value: "worktrunk",
     });
     return worktreePath;
@@ -7672,7 +7667,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // in removeLinkedWorktree, and the leftover cleanup below on one directory.
     const target = path.resolve(input.cwd, input.path);
     yield* FiberMap.remove(indexRefreshes, target);
-    if (yield* isWorktrunkWorktree({ cwd: input.cwd, path: target })) {
+    if (yield* isRecordedWorktree({ cwd: input.cwd, path: target })) {
       return yield* removeWorktrunkWorktree(input.cwd, target, input.force === true);
     }
     const result = yield* removeLinkedWorktree({
@@ -8163,7 +8158,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     removeWorktree: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, removeWorktree(input));
     }),
-    isWorktrunkWorktree,
+    isRecordedWorktree,
     pruneWorktrees: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, pruneWorktrees(input));
     }),

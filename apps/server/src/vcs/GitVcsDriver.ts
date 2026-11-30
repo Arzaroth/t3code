@@ -564,7 +564,7 @@ export class GitVcsDriver extends Context.Service<
     readonly pruneWorktrees: (input: {
       readonly cwd: string;
     }) => Effect.Effect<void, GitCommandError>;
-    readonly isWorktrunkWorktree: (input: {
+    readonly isRecordedWorktree: (input: {
       readonly cwd: string;
       readonly path: string;
     }) => Effect.Effect<boolean>;

@@ -243,7 +243,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     if (
       project === undefined ||
       (!(yield* isManagedWorktreePath(worktreePath)) &&
-        !(yield* gitWorkflow.isWorktrunkWorktree({
+        !(yield* gitWorkflow.isRecordedWorktree({
           cwd: project.workspaceRoot,
           path: worktreePath,
         })))

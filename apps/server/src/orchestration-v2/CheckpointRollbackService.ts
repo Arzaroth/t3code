@@ -311,7 +311,7 @@ export const layer: Layer.Layer<
           if (
             Option.isSome(project) &&
             ((yield* isManagedWorktreePath(worktreePath)) ||
-              (yield* gitWorkflow.isWorktrunkWorktree({
+              (yield* gitWorkflow.isRecordedWorktree({
                 cwd: project.value.workspaceRoot,
                 path: worktreePath,
               })))

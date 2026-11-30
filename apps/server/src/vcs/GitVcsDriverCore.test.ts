@@ -8620,7 +8620,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           "json",
           "feature/wt",
         ]);
-        assert.equal(yield* driver.isWorktrunkWorktree({ cwd, path: worktreePath }), true);
+        assert.equal(yield* driver.isRecordedWorktree({ cwd, path: worktreePath }), true);
 
         const detached = yield* driver.createWorktree(
           {
@@ -8632,7 +8632,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         );
         assert.equal((yield* Ref.get(calls)).length, 1);
         assert.equal(
-          yield* driver.isWorktrunkWorktree({ cwd, path: detached.worktree.path }),
+          yield* driver.isRecordedWorktree({ cwd, path: detached.worktree.path }),
           false,
         );
 

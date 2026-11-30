@@ -1297,7 +1297,7 @@ const make = Effect.gen(function* () {
       if (
         !roots.some((root) => inside(root, realPath)) &&
         (workspaceRoot === null ||
-          !(yield* git.isWorktrunkWorktree({ cwd: workspaceRoot, path: worktreePath })))
+          !(yield* git.isRecordedWorktree({ cwd: workspaceRoot, path: worktreePath })))
       )
         return "outside the managed worktree folder";
       const linked = yield* isLinkedWorktree(worktreePath).pipe(
@@ -1960,7 +1960,7 @@ const make = Effect.gen(function* () {
             const adminDir = yield* worktreeAdminDir(worktreePath);
             // Git requires force for submodules; recursive checks above cannot make removal atomic.
             yield* (
-              (yield* git.isWorktrunkWorktree({ cwd: repository, path: worktreePath }))
+              (yield* git.isRecordedWorktree({ cwd: repository, path: worktreePath }))
                 ? git.removeWorktree({
                     cwd: repository,
                     path: worktreePath,

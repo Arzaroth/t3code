@@ -206,7 +206,7 @@ function startWithMissingWorktree(
           pruneWorktrees,
           createWorktree,
           listLocalBranchNames,
-          isWorktrunkWorktree: ({ path }) => Effect.succeed(path === worktrunkWorktreePath),
+          isRecordedWorktree: ({ path }) => Effect.succeed(path === worktrunkWorktreePath),
         }),
         Layer.mock(ProjectService.ProjectService)({
           getById: () =>
