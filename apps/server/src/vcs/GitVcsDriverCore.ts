@@ -232,7 +232,7 @@ interface GitRefsSnapshot {
   readonly worktreeStamp: string | null;
 }
 
-type ExecuteInput = GitVcsDriver.ExecuteGitInput & { readonly program?: "wt" };
+type ExecuteInput = GitVcsDriver.ExecuteGitInput & { readonly program?: "wt" | "clove" };
 
 interface ExecuteGitOptions {
   stdin?: string | undefined;
@@ -532,6 +532,15 @@ function worktrunkFailureDetail(stderr: string, fallback: string): string {
   }
   const line = lines.findLast((entry) => entry.trimStart().startsWith("✗"));
   return line === undefined ? fallback : line.trim().slice(0, 500);
+}
+
+const decodeCloveNewResult = decodeJsonResult(Schema.Struct({ path: Schema.String }));
+const decodeCloveStatus = decodeJsonResult(Schema.Struct({ golden: Schema.Unknown }));
+const decodeCloveError = decodeJsonResult(Schema.Struct({ error: Schema.String }));
+
+function cloveFailureDetail(stdout: string, fallback: string): string {
+  const failure = decodeCloveError(stdout.trim().split("\n").at(-1) ?? "");
+  return Result.isSuccess(failure) ? failure.success.error.slice(0, 500) : fallback;
 }
 
 // Stderr can echo credentials from argv/URLs; classify fixed patterns without exposing matched text.
@@ -1453,7 +1462,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             detail:
               program === "wt"
                 ? "Failed to start wt. Install Worktrunk, or set Settings → Worktrees → Worktree manager to Git."
-                : "Failed to spawn Git process.",
+                : program === "clove"
+                  ? "Failed to start clove. Install Clove, or set Settings → Worktrees → Worktree manager to Git."
+                  : "Failed to spawn Git process.",
             cause,
           });
         // cmd wrappers truncate multiline commits; leave git.cmd handling to Node lookup.
@@ -6706,7 +6717,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const isRecordedWorktree: GitVcsDriver.GitVcsDriver["Service"]["isRecordedWorktree"] = (input) =>
     readConfigValue(input.cwd, worktreeManagerConfigKey(path.resolve(input.cwd, input.path))).pipe(
-      Effect.map((value) => value === "worktrunk"),
+      Effect.map((value) => value === "worktrunk" || value === "clove"),
       Effect.orElseSucceed(() => false),
     );
 
@@ -6761,6 +6772,48 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return worktreePath;
   });
 
+  const addCloveWorktree = Effect.fn("addCloveWorktree")(function* (cwd: string, branch: string) {
+    const args = ["--json", "new", "--no-cd", "--no-fetch", branch];
+    const result = yield* execute({
+      operation: "GitVcsDriver.createWorktree.clove",
+      cwd,
+      args,
+      program: "clove",
+      allowNonZeroExit: true,
+      timeoutMs: null,
+    });
+    const created = result.exitCode === 0 ? decodeCloveNewResult(result.stdout) : null;
+    if (created !== null && Result.isSuccess(created)) {
+      const worktreePath = path.resolve(cwd, created.success.path);
+      yield* writeConfigValue({
+        cwd,
+        key: worktreeManagerConfigKey(worktreePath),
+        value: "clove",
+      });
+      return worktreePath;
+    }
+    // Clove only clones in repositories `clove init` prepared; elsewhere Git creates the worktree.
+    const status = yield* execute({
+      operation: "GitVcsDriver.createWorktree.cloveStatus",
+      cwd,
+      args: ["--json", "status"],
+      program: "clove",
+      allowNonZeroExit: true,
+    });
+    const golden = status.exitCode === 0 ? decodeCloveStatus(status.stdout) : null;
+    if (golden !== null && Result.isSuccess(golden) && golden.success.golden == null) return null;
+    return yield* new GitCommandError({
+      operation: "GitVcsDriver.createWorktree.clove",
+      command: "clove new",
+      cwd,
+      argumentCount: args.length,
+      ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+      detail: cloveFailureDetail(result.stdout, "clove new failed"),
+      stdoutLength: result.stdout.length,
+      stderrLength: result.stderr.length,
+    });
+  });
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -6809,14 +6862,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const useWorktrunk = manager === "worktrunk" && onLocalBranch && !input.path?.includes("{");
     // Twig hands `--lock` to a plain Git checkout, losing the copy-on-write clone.
     const useTwig = manager === "twig";
+    // Clove picks the clone's path itself and checks out a branch, never a detached commit.
+    const useClove = manager === "clove" && onLocalBranch && input.path == null;
     // Later steps run git inside the worktree, so resolve a relative path the way worktree add does.
-    const gitWorktreePath = useWorktrunk
-      ? null
-      : path.resolve(
-          input.cwd,
-          input.path ??
-            (yield* defaultWorktreePath(input.cwd, targetBranch, options?.worktreesDirectory)),
-        );
+    const resolveGitWorktreePath = Effect.suspend(() =>
+      input.path == null
+        ? defaultWorktreePath(input.cwd, targetBranch, options?.worktreesDirectory)
+        : Effect.succeed(input.path),
+    ).pipe(Effect.map((worktreePath) => path.resolve(input.cwd, worktreePath)));
+    const gitWorktreePath = useWorktrunk || useClove ? null : yield* resolveGitWorktreePath;
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const addHelp =
@@ -6842,17 +6896,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     }
     const checkoutRef = newRefName ?? input.refName;
-    const worktreePath =
-      gitWorktreePath ??
-      (yield* addWorktrunkWorktree(input.cwd, checkoutRef, input.path ?? null).pipe(
-        Effect.onError(() =>
-          newRefName
-            ? deleteLocalBranch({ cwd: input.cwd, refName: newRefName, force: true }).pipe(
-                Effect.ignore,
-              )
-            : Effect.void,
-        ),
-      ));
+    const externalWorktreePath =
+      gitWorktreePath !== null
+        ? null
+        : yield* (
+            useWorktrunk
+              ? addWorktrunkWorktree(input.cwd, checkoutRef, input.path ?? null)
+              : addCloveWorktree(input.cwd, checkoutRef)
+          ).pipe(
+            Effect.onError(() =>
+              newRefName
+                ? deleteLocalBranch({ cwd: input.cwd, refName: newRefName, force: true }).pipe(
+                    Effect.ignore,
+                  )
+                : Effect.void,
+            ),
+          );
+    const worktreePath = gitWorktreePath ?? externalWorktreePath ?? (yield* resolveGitWorktreePath);
     const progress = options?.progress;
     const onCheckoutProgress = progress?.onCheckoutProgress;
     const checkoutProgressOptions: ExecuteGitOptions = onCheckoutProgress
@@ -6885,7 +6945,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       checkoutCache !== undefined &&
       options?.fastCheckout === true &&
       sparsePatterns === null &&
-      gitWorktreePath !== null &&
+      externalWorktreePath === null &&
       !useTwig;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
     const addWorktree = executeGitWithStableDiagnostics(
@@ -6982,7 +7042,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let claimed = false;
     const onWorktreeClaimed = progress?.onWorktreeClaimed;
     yield* (
-      gitWorktreePath === null
+      externalWorktreePath !== null
         ? Effect.void
         : fastCheckout
           ? checkoutCache
@@ -7659,6 +7719,36 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
   });
 
+  const removeCloveWorktree = Effect.fn("removeCloveWorktree")(function* (
+    cwd: string,
+    target: string,
+    force: boolean,
+  ) {
+    const args = ["--json", "rm", "--keep-branch", ...(force ? ["--force"] : []), target];
+    const result = yield* execute({
+      operation: "GitVcsDriver.removeWorktree.clove",
+      cwd,
+      args,
+      program: "clove",
+      allowNonZeroExit: true,
+      timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
+    });
+    if (result.exitCode === 0) return;
+    if (!(yield* fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false)))) {
+      return yield* pruneWorktrees({ cwd });
+    }
+    return yield* new GitCommandError({
+      operation: "GitVcsDriver.removeWorktree.clove",
+      command: "clove rm",
+      cwd,
+      argumentCount: args.length,
+      ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+      detail: cloveFailureDetail(result.stdout, "clove rm failed"),
+      stdoutLength: result.stdout.length,
+      stderrLength: result.stderr.length,
+    });
+  });
+
   const removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = Effect.fn(
     "removeWorktree",
   )(function* (input) {
@@ -7667,8 +7757,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // in removeLinkedWorktree, and the leftover cleanup below on one directory.
     const target = path.resolve(input.cwd, input.path);
     yield* FiberMap.remove(indexRefreshes, target);
-    if (yield* isRecordedWorktree({ cwd: input.cwd, path: target })) {
+    const manager = yield* readConfigValue(input.cwd, worktreeManagerConfigKey(target)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (manager === "worktrunk") {
       return yield* removeWorktrunkWorktree(input.cwd, target, input.force === true);
+    }
+    if (manager === "clove") {
+      return yield* removeCloveWorktree(input.cwd, target, input.force === true);
     }
     const result = yield* removeLinkedWorktree({
       operation: "GitVcsDriver.removeWorktree",
