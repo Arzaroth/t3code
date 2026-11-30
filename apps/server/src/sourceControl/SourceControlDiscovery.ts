@@ -187,6 +187,19 @@ export const make = Effect.gen(function* () {
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             ),
+          cloveAvailable: process
+            .run({
+              operation: "source-control.discovery.probe",
+              command: "clove",
+              args: ["--version"],
+              cwd: config.cwd,
+              timeoutMs: 5_000,
+              maxOutputBytes: 8_000,
+            })
+            .pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            ),
         },
         { concurrency: "unbounded" },
       ),
