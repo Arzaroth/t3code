@@ -14,7 +14,7 @@ Under **Worktree manager**, select a machine to change how it creates worktrees.
 
 - **[Worktrunk](https://worktrunk.dev)** uses your configured path and hooks for creation and removal. Install `wt` on the server (`git-wt` on Windows). Review repository hooks in `.config/wt.toml` and run `wt config approvals add` in the repository before using them. Git handles detached commits and sparse checkouts in the usual worktree location. Existing Worktrunk checkouts keep using Worktrunk for cleanup and recreation if you switch back to Git.
 - **[Twig](https://twig.leostera.dev)** uses `git twig new` in the selected worktree location. Put it on the same APFS, Btrfs or reflink-enabled XFS filesystem as the repository for copy-on-write. Otherwise Twig falls back to a normal checkout. Sparse checkouts use Git.
-- **[Clove](https://clove.fast)** creates a clone with dependencies in Clove's folder after you run `clove init` in the repository. T3 Code uses `clove rm` to move it to the trash while keeping its branch, even after you switch back to Git. Uninitialized repositories, detached commits and sparse checkouts use Git.
+- **[Clove](https://clove.fast)** creates a clone with dependencies in Clove's folder after you run `clove init` in the repository. T3 Code remounts it when needed and uses `clove rm` to move it to the trash while keeping its branch, even after you switch back to Git. Uninitialized repositories, detached commits and sparse checkouts use Git.
 
 ### Storage cleanup
 
