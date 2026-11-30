@@ -60,7 +60,7 @@ export type ThreadEnvMode = typeof ThreadEnvMode.Type;
 export const WorktreeSubmodules = Schema.Literals(["recursive", "top-level", "none"]);
 export type WorktreeSubmodules = typeof WorktreeSubmodules.Type;
 
-export const WorktreeManager = Schema.Literals(["git", "worktrunk", "twig"]);
+export const WorktreeManager = Schema.Literals(["git", "worktrunk", "twig", "clove"]);
 export type WorktreeManager = typeof WorktreeManager.Type;
 export type ExecutionEnvironmentPlatform = typeof ExecutionEnvironmentPlatform.Type;
 

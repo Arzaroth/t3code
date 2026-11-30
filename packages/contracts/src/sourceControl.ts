@@ -165,6 +165,7 @@ export const SourceControlDiscoveryResult = Schema.Struct({
   sourceControlProviders: Schema.Array(SourceControlProviderDiscoveryItem),
   worktrunkAvailable: Schema.optionalKey(Schema.Boolean),
   twigAvailable: Schema.optionalKey(Schema.Boolean),
+  cloveAvailable: Schema.optionalKey(Schema.Boolean),
 });
 export type SourceControlDiscoveryResult = typeof SourceControlDiscoveryResult.Type;
 

@@ -121,7 +121,12 @@ export function WorktreesDirectoryRow() {
   );
 }
 
-const WORKTREE_MANAGER_LABELS = { git: "Git", worktrunk: "Worktrunk", twig: "Twig" } as const;
+const WORKTREE_MANAGER_LABELS = {
+  git: "Git",
+  worktrunk: "Worktrunk",
+  twig: "Twig",
+  clove: "Clove",
+} as const;
 
 const worktreeManagerDiscoveryAtom = environmentAtomList(
   "web-worktree-manager-discovery",
