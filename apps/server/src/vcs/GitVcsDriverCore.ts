@@ -6917,6 +6917,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const useWorktrunk = manager === "worktrunk" && onLocalBranch && !input.path?.includes("{");
     // Twig hands `--lock` to a plain Git checkout, losing the copy-on-write clone.
     const useTwig = manager === "twig";
+    // git-cow hands any option but -b and -f to a plain Git checkout, losing the clone.
+    const useGitCow = manager === "git-cow";
     // Clove picks the clone's path itself and checks out a branch, never a detached commit.
     const useClove = manager === "clove" && onLocalBranch && (input.path == null || recordedClove);
     // Clove keeps a clone's checkout at <clone root>/<name>/<repo>.
@@ -6932,7 +6934,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
     const addHelp =
-      newRefName && gitWorktreePath !== null && !useTwig
+      newRefName && gitWorktreePath !== null && !useTwig && !useGitCow
         ? yield* executeGit(
             "GitVcsDriver.createWorktree.capabilities",
             input.cwd,
@@ -7008,11 +7010,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       options?.fastCheckout === true &&
       sparsePatterns === null &&
       externalWorktreePath === null &&
-      !useTwig;
+      !useTwig &&
+      !useGitCow;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
+    // git-cow clones the ignored folders of the checkout it runs in, so it runs at the root.
+    const addCwd = useGitCow ? ((yield* readWorktreeRoot(input.cwd)) ?? input.cwd) : input.cwd;
     const addWorktree = executeGitWithStableDiagnostics(
       "GitVcsDriver.createWorktree",
-      input.cwd,
+      addCwd,
       [
         "-c",
         `checkout.workers=${checkoutWorkers}`,
@@ -7020,18 +7025,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         // checked out detached and switched to afterwards.
         ...(useTwig
           ? ["twig", "new", ...(onLocalBranch ? ["--detach"] : []), worktreePath, checkoutRef]
-          : [
-              "worktree",
-              "add",
-              ...(sparsePatterns === null ? [] : ["--no-checkout"]),
-              ...(lockReason ? ["--lock", "--reason", lockReason] : []),
-              "--",
-              worktreePath,
-              checkoutRef,
-            ]),
+          : useGitCow
+            ? ["cow", "add", worktreePath, checkoutRef]
+            : [
+                "worktree",
+                "add",
+                ...(sparsePatterns === null ? [] : ["--no-checkout"]),
+                ...(lockReason ? ["--lock", "--reason", lockReason] : []),
+                "--",
+                worktreePath,
+                checkoutRef,
+              ]),
       ],
       {
-        fallbackErrorDetail: useTwig ? "git twig new failed" : "git worktree add failed",
+        fallbackErrorDetail: useTwig
+          ? "git twig new failed"
+          : useGitCow
+            ? "git cow add failed"
+            : "git worktree add failed",
         // Large checkouts and post-checkout hooks can legitimately run for many
         // minutes; a fixed deadline kills them and leaves an orphaned worktree.
         timeoutMs: null,
