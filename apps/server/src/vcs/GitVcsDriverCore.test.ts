@@ -8836,6 +8836,59 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
+    it.effect("creates worktrees through git cow from the repository root", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const project = pathService.join(cwd, "packages", "app");
+        yield* fileSystem.makeDirectory(project, { recursive: true });
+        yield* fileSystem.writeFileString(pathService.join(project, "index.ts"), "export {};\n");
+        yield* git(cwd, ["add", "."]);
+        yield* git(cwd, ["commit", "-m", "add a package"]);
+        const worktreesDirectory = yield* makeTmpDir("git-cow-worktrees-");
+        const calls = yield* Ref.make<ReadonlyArray<{ cwd: string; args: ReadonlyArray<string> }>>(
+          [],
+        );
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        // Stands in for git-cow, which takes `git worktree add`'s path and commit-ish.
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (!ChildProcess.isStandardCommand(command) || command.command !== "git")
+              return yield* delegate.spawn(command);
+            const commandArgs = command.args.map(String);
+            const cow = commandArgs.indexOf("cow");
+            if (cow === -1 || commandArgs[cow + 1] !== "add") return yield* delegate.spawn(command);
+            const args = commandArgs.slice(cow + 2);
+            yield* Ref.update(calls, (all) => [...all, { cwd: command.options.cwd ?? "", args }]);
+            return yield* delegate.spawn(
+              ChildProcess.make("git", ["worktree", "add", ...args], command.options),
+            );
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+
+        const created = yield* driver.createWorktree(
+          { cwd: project, path: null, refName: initialBranch, newRefName: "feature/cow" },
+          { manager: "git-cow", worktreesDirectory },
+        );
+        const [call] = yield* Ref.get(calls);
+        assert.deepEqual(call?.args, [created.worktree.path, "feature/cow"]);
+        assert.equal(call?.cwd, yield* git(cwd, ["rev-parse", "--show-toplevel"]));
+        assert.equal(
+          yield* git(created.worktree.path, ["branch", "--show-current"]),
+          "feature/cow",
+        );
+        assert.equal(yield* driver.isRecordedWorktree({ cwd, path: created.worktree.path }), false);
+        yield* driver.removeWorktree({ cwd, path: created.worktree.path });
+        assert.equal(yield* fileSystem.exists(created.worktree.path), false);
+      }),
+    );
+
     it.effect("checks branches out through git twig detached, then switches to them", () =>
       Effect.gen(function* () {
         const pathService = yield* Path.Path;
