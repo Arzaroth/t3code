@@ -200,6 +200,8 @@ export const make = Effect.gen(function* () {
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             ),
+          // git-cow has no --version; git starts it as `git cow` from PATH.
+          gitCowAvailable: isExecutableOnPath("git-cow"),
         },
         { concurrency: "unbounded" },
       ),
