@@ -130,6 +130,7 @@ const WORKTREE_MANAGER_LABELS = {
   worktrunk: "Worktrunk",
   twig: "Twig",
   clove: "Clove",
+  "git-cow": "git-cow",
 } as const;
 
 const worktreeManagerDiscoveryAtom = environmentAtomList(
