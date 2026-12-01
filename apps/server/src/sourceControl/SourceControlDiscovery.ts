@@ -167,6 +167,7 @@ export const make = Effect.gen(function* () {
           worktrunkAvailable: isExecutableOnPath(worktrunkCommand(platform)),
           twigAvailable: isExecutableOnPath("git-twig"),
           cloveAvailable: isExecutableOnPath("clove"),
+          gitCowAvailable: isExecutableOnPath("git-cow"),
         },
         { concurrency: "unbounded" },
       ),
