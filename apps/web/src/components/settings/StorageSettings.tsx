@@ -148,7 +148,9 @@ export function WorktreeManagerRow() {
   const discoveries = useAtomValue(
     worktreeManagerDiscoveryAtom(environmentIdsKey(targets.map((target) => target.environmentId))),
   );
-  const missingOn = (key: "worktrunkAvailable" | "twigAvailable" | "cloveAvailable") => {
+  const missingOn = (
+    key: "worktrunkAvailable" | "twigAvailable" | "cloveAvailable" | "gitCowAvailable",
+  ) => {
     const missing = targets.filter((_, index) => {
       const discovery = discoveries[index];
       return discovery?._tag === "Success" && discovery.value[key] === false;
@@ -168,6 +170,7 @@ export function WorktreeManagerRow() {
   const worktrunk = missingOn("worktrunkAvailable");
   const twig = missingOn("twigAvailable");
   const clove = missingOn("cloveAvailable");
+  const gitCow = missingOn("gitCowAvailable");
   if (
     connectedEnvironments.some(
       (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
@@ -184,6 +187,8 @@ export function WorktreeManagerRow() {
         "Twig creates them in Worktree location with git twig, which shares file contents copy-on-write.",
       )} ${gt(
         "Clove clones them from a golden image with dependencies installed, in repositories set up with clove init. Elsewhere Git creates them.",
+      )} ${gt(
+        "git-cow creates them in Worktree location with git cow add, which also clones ignored build folders such as node_modules from a warm copy of the repository.",
       )}${
         !worktrunk.some
           ? ""
@@ -202,6 +207,12 @@ export function WorktreeManagerRow() {
           : targets.length === 1
             ? ` ${gt("clove was not found on this machine.")}`
             : ` ${gt("clove was not found on {machines}.", { machines: clove.labels })}`
+      }${
+        !gitCow.some
+          ? ""
+          : targets.length === 1
+            ? ` ${gt("git-cow was not found on this machine.")}`
+            : ` ${gt("git-cow was not found on {machines}.", { machines: gitCow.labels })}`
       }`}
       serverScoped
       settingKeys={["worktreeManager"]}
@@ -217,7 +228,13 @@ export function WorktreeManagerRow() {
         <Select
           value={mixed ? null : settings.worktreeManager}
           onValueChange={(next) => {
-            if (next === "git" || next === "worktrunk" || next === "twig" || next === "clove")
+            if (
+              next === "git" ||
+              next === "worktrunk" ||
+              next === "twig" ||
+              next === "clove" ||
+              next === "git-cow"
+            )
               updateSettings({ worktreeManager: next });
           }}
         >
@@ -236,6 +253,9 @@ export function WorktreeManagerRow() {
             </SelectItem>
             <SelectItem value="clove" disabled={clove.none}>
               {WORKTREE_MANAGER_LABELS.clove}
+            </SelectItem>
+            <SelectItem value="git-cow" disabled={gitCow.none}>
+              {WORKTREE_MANAGER_LABELS["git-cow"]}
             </SelectItem>
           </SelectPopup>
         </Select>

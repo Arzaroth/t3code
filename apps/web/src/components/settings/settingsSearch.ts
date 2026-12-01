@@ -290,7 +290,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/worktrees",
     scope: "environment-defaults",
     searchTerms: [
-      msg("worktree manager worktrunk wt twig clove copy-on-write git hooks create remove"),
+      msg("worktree manager worktrunk wt twig clove git-cow copy-on-write git hooks create remove"),
     ],
   },
   {
