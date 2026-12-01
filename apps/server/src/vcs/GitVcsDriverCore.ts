@@ -11891,6 +11891,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const useWorktrunk = manager === "worktrunk" && onLocalBranch && !input.path?.includes("{");
     // Twig hands `--lock` to a plain Git checkout, losing the copy-on-write clone.
     const useTwig = manager === "twig";
+    // git-cow hands any option but -b and -f to a plain Git checkout, losing the clone.
+    const useGitCow = manager === "git-cow";
     // Clove picks the clone's path itself and checks out a branch, never a detached commit.
     const useClove = manager === "clove" && onLocalBranch && (input.path == null || recordedClove);
     // Clove keeps a clone's checkout at <clone root>/<name>/<repo>.
@@ -11902,6 +11904,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       !useWorktrunk &&
       !useClove &&
       !useTwig &&
+      !useGitCow &&
       addHelp &&
       `${addHelp.stdout}\n${addHelp.stderr}`.includes("--reason")
         ? `t3-create-${yield* random.uuidV4()}`
@@ -11942,8 +11945,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       sparsePatterns === null &&
       !useWorktrunk &&
       !useClove &&
-      !useTwig;
+      !useTwig &&
+      !useGitCow;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
+    // git-cow clones the ignored folders of the checkout it runs in, so it runs at the root.
+    const addCwd = useGitCow ? ((yield* readWorktreeRoot(input.cwd)) ?? input.cwd) : input.cwd;
     // Each is set inside the uninterruptible step it records: a pending cancel surfaces as it ends,
     // so the cleanup below never deletes a branch this call did not create.
     let createdBranch = false;
@@ -11994,7 +12000,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           }
         }
         const early =
-          input.path == null && !useWorktrunk && !useTwig && !useClove
+          input.path == null && !useWorktrunk && !useTwig && !useGitCow && !useClove
             ? earlyWorktrees.get(input.cwd)
             : undefined;
         if (early && newRefName) {
@@ -12035,7 +12041,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }
         const addWorktree = executeGitWithStableDiagnostics(
           "GitVcsDriver.createWorktree",
-          input.cwd,
+          addCwd,
           [
             "-c",
             `checkout.workers=${checkoutWorkers}`,
@@ -12043,18 +12049,24 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             // checked out detached and switched to afterwards.
             ...(useTwig
               ? ["twig", "new", ...(onLocalBranch ? ["--detach"] : []), worktreePath, checkoutRef]
-              : [
-                  "worktree",
-                  "add",
-                  ...(sparsePatterns === null ? [] : ["--no-checkout"]),
-                  ...(lockReason ? ["--lock", "--reason", lockReason] : []),
-                  "--",
-                  worktreePath,
-                  checkoutRef,
-                ]),
+              : useGitCow
+                ? ["cow", "add", worktreePath, checkoutRef]
+                : [
+                    "worktree",
+                    "add",
+                    ...(sparsePatterns === null ? [] : ["--no-checkout"]),
+                    ...(lockReason ? ["--lock", "--reason", lockReason] : []),
+                    "--",
+                    worktreePath,
+                    checkoutRef,
+                  ]),
           ],
           {
-            fallbackErrorDetail: useTwig ? "git twig new failed" : "git worktree add failed",
+            fallbackErrorDetail: useTwig
+              ? "git twig new failed"
+              : useGitCow
+                ? "git cow add failed"
+                : "git worktree add failed",
             runsAgainAfter: STOPPED_AT_UNFINISHED_WORKTREE,
             // Large checkouts and post-checkout hooks can legitimately run for many
             // minutes; a fixed deadline kills them and leaves an orphaned worktree.
