@@ -309,7 +309,9 @@ const SETTINGS_ROWS = [
     title: msg("Worktree manager"),
     to: "/settings/worktrees",
     scope: "environment-defaults",
-    searchTerms: [msg("worktree manager worktrunk wt git hooks create remove")],
+    searchTerms: [
+      msg("worktree manager worktrunk wt twig clove git-cow copy-on-write git hooks create remove"),
+    ],
   },
   {
     id: "storage-worktrees-location",

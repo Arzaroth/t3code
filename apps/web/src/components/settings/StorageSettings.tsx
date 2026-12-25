@@ -29,7 +29,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { WORKTREE_KEEP_WHEN } from "@t3tools/client-runtime/worktree-cleanup-settings";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { WorktreeManager } from "@t3tools/contracts/environment";
-import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
+import {
+  WORKTREE_MANAGER_LABELS,
+  WORKTREE_MANAGERS,
+} from "@t3tools/client-runtime/state/worktree-managers";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useDebouncedValue } from "../../state/queries";
 import { AnimatedHeight } from "../AnimatedHeight";
@@ -92,7 +95,9 @@ export function WorktreesDirectoryRow() {
       description={
         !managerMixed && settings.worktreeManager === "worktrunk"
           ? gt`Used only for checkouts Worktrunk can't create, such as a detached commit or a sparse checkout. Worktrunk's own configuration decides where other worktrees go. Leave empty to use the T3 home folder.`
-          : gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`
+          : !managerMixed && settings.worktreeManager === "clove"
+            ? gt`Used only for checkouts Clove can't create, such as a detached commit, a sparse checkout, or a repository without clove init. Clove decides where its clones go. Leave empty to use the T3 home folder.`
+            : gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`
       }
       serverScoped
       settingKeys={["worktreesDirectory"]}
@@ -171,7 +176,7 @@ export function WorktreeManagerRow() {
   return (
     <SettingsRow
       {...setting("worktree-manager")}
-      description={`${gt`Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.`}${missingNote && ` ${missingNote}`}`}
+      description={`${gt`Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.`} ${gt`Twig creates them in Worktree location with git twig, which shares file contents copy-on-write.`} ${gt`Clove clones them from a golden image with dependencies installed, in repositories set up with clove init. Elsewhere Git creates them.`} ${gt`git-cow creates them in Worktree location with git cow add, which also clones ignored build folders such as node_modules from a warm copy of the repository.`}${missingNote && ` ${missingNote}`}`}
       serverScoped
       settingKeys={["worktreeManager"]}
       resetAction={
@@ -186,7 +191,7 @@ export function WorktreeManagerRow() {
         <Select
           value={mixed ? null : settings.worktreeManager}
           onValueChange={(next) => {
-            if (next === "git" || next === "worktrunk") updateSettings({ worktreeManager: next });
+            if (next !== null) updateSettings({ worktreeManager: next });
           }}
         >
           <SelectTrigger size="sm" aria-label={gt`Worktree manager`}>
@@ -197,10 +202,11 @@ export function WorktreeManagerRow() {
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
-            <SelectItem value="worktrunk" disabled={missingEverywhere("worktrunk")}>
-              {WORKTREE_MANAGER_LABELS.worktrunk}
-            </SelectItem>
+            {WORKTREE_MANAGERS.map((manager) => (
+              <SelectItem key={manager} value={manager} disabled={missingEverywhere(manager)}>
+                {WORKTREE_MANAGER_LABELS[manager]}
+              </SelectItem>
+            ))}
           </SelectPopup>
         </Select>
       }

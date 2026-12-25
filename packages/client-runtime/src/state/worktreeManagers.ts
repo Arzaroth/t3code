@@ -13,6 +13,14 @@ export const WORKTREE_MANAGER_LABELS: Record<WorktreeManager, string> = {
   "git-cow": "git-cow",
 };
 
+export const WORKTREE_MANAGERS: ReadonlyArray<WorktreeManager> = [
+  "git",
+  "worktrunk",
+  "twig",
+  "clove",
+  "git-cow",
+];
+
 const MANAGER_TOOLS = [
   { manager: "worktrunk", command: "wt", available: "worktrunkAvailable" },
   { manager: "twig", command: "git twig", available: "twigAvailable" },

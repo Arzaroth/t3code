@@ -329,6 +329,27 @@ const MANAGER_CHOICES: ReadonlyArray<Choice<WorktreeManager>> = [
       "Create and remove worktrees with the wt command, so its configured location and hooks apply.",
     ),
   },
+  {
+    value: "twig",
+    title: WORKTREE_MANAGER_LABELS["twig"],
+    description: msg(
+      "Create them in the server's worktree folder with git twig, sharing file contents copy-on-write.",
+    ),
+  },
+  {
+    value: "clove",
+    title: WORKTREE_MANAGER_LABELS["clove"],
+    description: msg(
+      "Clone them from a golden image with dependencies installed, in repositories set up with clove init. Elsewhere Git creates them.",
+    ),
+  },
+  {
+    value: "git-cow",
+    title: WORKTREE_MANAGER_LABELS["git-cow"],
+    description: msg(
+      "Create them in the server's worktree folder with git cow add, which also clones ignored build folders such as node_modules.",
+    ),
+  },
 ];
 
 function WorktreeManagerSection(props: {
