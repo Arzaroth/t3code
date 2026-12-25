@@ -33,7 +33,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
-import { worktrunkMissingAtom } from "../../state/sourceControl";
+import { missingWorktreeManagersAtom } from "../../state/sourceControl";
 import { useAtomValue } from "@effect/atom-react";
 import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
 import { useRef, useState } from "react";
@@ -245,7 +245,7 @@ function WorktreeManagerSection(props: {
   const m = useMessages();
   const environments = props.targets.map((target) => target.environment);
   const missing = useAtomValue(
-    worktrunkMissingAtom(environments.map((environment) => environment.environmentId)),
+    missingWorktreeManagersAtom(environments.map((environment) => environment.environmentId)),
   );
   if (
     environments.some(
@@ -253,24 +253,23 @@ function WorktreeManagerSection(props: {
     )
   )
     return null;
-  const machines = environments
-    .filter((environment) => missing.includes(environment.environmentId))
-    .map((environment) => environment.label)
-    .join(", ");
+  const missingNote = missing
+    .map(({ command, missingOn }) => {
+      if (environments.length === 1) return gt`${{ command }} was not found on this machine.`;
+      const machines = environments
+        .filter((environment) => missingOn.includes(environment.environmentId))
+        .map((environment) => environment.label)
+        .join(", ");
+      return gt`${{ command }} was not found on ${{ machines }}.`;
+    })
+    .join(" ");
   const title = gt`Worktree manager`;
   return (
     <SettingsSection
       title={
         props.mixed ? `${title} · ${gt({ context: "values differ across targets" })`Mixed`}` : title
       }
-      footer={
-        props.managedReason ??
-        (missing.length === 0
-          ? undefined
-          : environments.length === 1
-            ? gt`wt was not found on this machine.`
-            : gt`wt was not found on ${{ machines }}.`)
-      }
+      footer={props.managedReason ?? (missingNote || undefined)}
     >
       {MANAGER_CHOICES.map(({ manager, description }, index) => (
         <SettingsChoiceRow
@@ -280,7 +279,7 @@ function WorktreeManagerSection(props: {
           selected={props.value === manager}
           separated={index > 0}
           disabled={
-            props.disabled || (manager === "worktrunk" && missing.length === environments.length)
+            props.disabled || missing.some((entry) => entry.manager === manager && entry.everywhere)
           }
           onPress={() => props.onChange(manager)}
         />

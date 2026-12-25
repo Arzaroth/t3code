@@ -21,13 +21,14 @@ import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "../../state/e
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { worktrunkMissingAtom } from "../../state/sourceControl";
+import { missingWorktreeManagersAtom } from "../../state/sourceControl";
 import { environmentThreadShells } from "../../state/threads";
 import { useThreadTitle } from "../../state/threadTitles";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WORKTREE_KEEP_WHEN } from "@t3tools/client-runtime/worktree-cleanup-settings";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import type { WorktreeManager } from "@t3tools/contracts/environment";
 import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useDebouncedValue } from "../../state/queries";
@@ -139,13 +140,27 @@ export function WorktreeManagerRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["worktreeManager"]);
-  const missing = useAtomValue(worktrunkMissingAtom(targets.map((target) => target.environmentId)));
-  const missingLabels = missing.flatMap((environmentId) => {
-    const environment = connectedEnvironments.find(
-      (candidate) => candidate.environmentId === environmentId,
-    );
-    return environment ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)] : [];
-  });
+  const missing = useAtomValue(
+    missingWorktreeManagersAtom(targets.map((target) => target.environmentId)),
+  );
+  const missingNote = missing
+    .map(({ command, missingOn }) => {
+      if (targets.length === 1) return gt`${{ command }} was not found on this machine.`;
+      const machines = missingOn
+        .flatMap((environmentId) => {
+          const environment = connectedEnvironments.find(
+            (candidate) => candidate.environmentId === environmentId,
+          );
+          return environment
+            ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)]
+            : [];
+        })
+        .join(", ");
+      return gt`${{ command }} was not found on ${{ machines }}.`;
+    })
+    .join(" ");
+  const missingEverywhere = (manager: WorktreeManager) =>
+    missing.some((entry) => entry.manager === manager && entry.everywhere);
   if (
     connectedEnvironments.some(
       (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
@@ -156,13 +171,7 @@ export function WorktreeManagerRow() {
   return (
     <SettingsRow
       {...setting("worktree-manager")}
-      description={`${gt`Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.`}${
-        missing.length === 0
-          ? ""
-          : targets.length === 1
-            ? ` ${gt`wt was not found on this machine.`}`
-            : ` ${gt`wt was not found on ${{ machines: missingLabels.join(", ") }}.`}`
-      }`}
+      description={`${gt`Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.`}${missingNote && ` ${missingNote}`}`}
       serverScoped
       settingKeys={["worktreeManager"]}
       resetAction={
@@ -189,10 +198,7 @@ export function WorktreeManagerRow() {
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
-            <SelectItem
-              value="worktrunk"
-              disabled={missing.length > 0 && missing.length === targets.length}
-            >
+            <SelectItem value="worktrunk" disabled={missingEverywhere("worktrunk")}>
               {WORKTREE_MANAGER_LABELS.worktrunk}
             </SelectItem>
           </SelectPopup>

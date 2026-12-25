@@ -49,7 +49,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { worktrunkMissingAtom } from "../../state/sourceControl.ts";
+import { missingWorktreeManagersAtom } from "../../state/sourceControl.ts";
 import {
   readEnvironmentScope,
   serverEnvironment,
@@ -342,7 +342,7 @@ function WorktreeManagerSection(props: {
   const m = useMessages();
   const environments = props.targets.map((target) => target.environment);
   const missing = useAtomValue(
-    worktrunkMissingAtom(environments.map((environment) => environment.environmentId)),
+    missingWorktreeManagersAtom(environments.map((environment) => environment.environmentId)),
   );
   if (
     environments.some(
@@ -350,10 +350,16 @@ function WorktreeManagerSection(props: {
     )
   )
     return null;
-  const machines = environments
-    .filter((environment) => missing.includes(environment.environmentId))
-    .map((environment) => environment.label)
-    .join(", ");
+  const missingNote = missing
+    .map(({ command, missingOn }) => {
+      if (environments.length === 1) return m(msg`${{ command }} was not found on this machine.`);
+      const machines = environments
+        .filter((environment) => missingOn.includes(environment.environmentId))
+        .map((environment) => environment.label)
+        .join(", ");
+      return m(msg`${{ command }} was not found on ${{ machines }}.`);
+    })
+    .join(" ");
   const title = m(msg("Worktree manager"));
   return (
     <GroupedSection
@@ -362,14 +368,7 @@ function WorktreeManagerSection(props: {
           ? `${title} · ${m(msg({ context: "values differ across targets" })`Mixed`)}`
           : title
       }
-      {...footerOf(
-        props.managedReason ??
-          (missing.length === 0
-            ? undefined
-            : environments.length === 1
-              ? m(msg("wt was not found on this machine."))
-              : m(msg`wt was not found on ${{ machines }}.`)),
-      )}
+      {...footerOf(props.managedReason ?? (missingNote || undefined))}
     >
       {MANAGER_CHOICES.map((choice) => (
         <ChoiceRow
@@ -379,7 +378,7 @@ function WorktreeManagerSection(props: {
           selected={props.value === choice.value}
           disabled={
             props.disabled ||
-            (choice.value === "worktrunk" && missing.length === environments.length)
+            missing.some((entry) => entry.manager === choice.value && entry.everywhere)
           }
           onPress={() => props.onChange(choice.value)}
         />
