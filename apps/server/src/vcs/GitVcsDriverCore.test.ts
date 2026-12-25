@@ -10164,7 +10164,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                 );
               }
               const target = args.at(-1) ?? "";
-              if (args[1] === "path" && (yield* Ref.get(mountFails)))
+              if ((args[1] === "path" || args[1] === "rm") && (yield* Ref.get(mountFails)))
                 return failWith("can't mount the clone");
               if (args[1] === "path")
                 return (yield* mount(target))
@@ -10230,6 +10230,11 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             .pipe(Effect.flip);
           assert.match(unmountable.detail, /can't mount the clone/);
           assert.deepEqual(yield* lastCall, ["--json", "list", "--fast"]);
+          const kept = yield* driver
+            .removeWorktree({ cwd, path: worktreePath, force: true })
+            .pipe(Effect.flip);
+          assert.match(kept.detail, /can't mount the clone/);
+          assert.equal(yield* driver.isRecordedWorktree({ cwd, path: worktreePath }), true);
           yield* Ref.set(mountFails, false);
           yield* driver.removeWorktree({ cwd, path: worktreePath, force: true });
           assert.deepEqual(yield* lastCall, [
@@ -10256,6 +10261,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             "feature-clove",
             "feature/clove",
           ]);
+
+          yield* fileSystem.remove(worktreePath, { recursive: true });
+          yield* driver.removeWorktree({ cwd, path: worktreePath });
+          assert.notInclude(yield* git(cwd, ["worktree", "list"]), worktreePath);
 
           yield* Ref.set(initialized, false);
           const fallback = yield* driver.createWorktree(
