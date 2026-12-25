@@ -21,7 +21,7 @@ import type * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
-import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { WorktreeManager, WorktreeSubmodules } from "@t3tools/contracts/environment";
 import {
   GitCommandError,
   type VcsSwitchRefInput,
@@ -221,6 +221,7 @@ export interface CreateWorktreeOptions {
    * of swapping it in later under index.lock.
    */
   readonly refreshIndexBeforeReturning?: boolean;
+  readonly manager?: WorktreeManager;
 }
 
 export interface GitCommitProgress {
@@ -672,6 +673,10 @@ export class GitVcsDriver extends Context.Service<
       readonly cwd: string;
       readonly saved: SavedWorktreeHead;
     }) => Effect.Effect<void, GitCommandError>;
+    readonly isRecordedWorktree: (input: {
+      readonly cwd: string;
+      readonly path: string;
+    }) => Effect.Effect<boolean>;
     /** `include` skips registrations before their per-worktree Git probe. */
     readonly listWorktreePaths: (
       cwd: string,

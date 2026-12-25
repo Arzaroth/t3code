@@ -87,7 +87,7 @@ import {
   removeLinkedWorktree,
   WORKTREE_REMOVE_TIMEOUT_MS,
 } from "./worktreeRemoval.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import { resolveWorktreesDirectory, worktreeManagerConfigKey } from "../worktreesDirectory.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -368,6 +368,8 @@ interface GitRefsSnapshot {
   readonly hasPrimaryRemote: boolean;
   readonly worktreeStamp: string | null;
 }
+
+type ExecuteInput = GitVcsDriver.ExecuteGitInput & { readonly program?: "wt" | "git-wt" };
 
 interface ExecuteGitOptions {
   stdin?: string | Uint8Array | undefined;
@@ -872,6 +874,23 @@ function gitCommandContext(
     cwd: input.cwd,
     argumentCount: input.args.length,
   } as const;
+}
+
+const decodeWorktrunkSwitchResult = decodeJsonResult(Schema.Struct({ path: Schema.String }));
+
+/** `wt` is Windows Terminal on Windows, so Worktrunk installs itself there as `git-wt`. */
+export const worktrunkCommand = (platform: NodeJS.Platform) =>
+  platform === "win32" ? "git-wt" : "wt";
+
+// Worktrunk marks its own error lines with ✗; hook output around them can echo anything.
+function worktrunkFailureDetail(stderr: string, fallback: string): string {
+  const lines = stderr.replace(/\u001b\[[0-9;]*m/g, "").split("\n");
+  // wt's own hint suggests --yes, which T3 deliberately never passes.
+  if (lines.some((entry) => entry.includes("needs approval to execute"))) {
+    return "This repository's Worktrunk hooks need approval. Review them in .config/wt.toml, then run wt config approvals add in the repository.";
+  }
+  const line = lines.findLast((entry) => entry.trimStart().startsWith("✗"));
+  return line === undefined ? fallback : line.trim().slice(0, 500);
 }
 
 // Stderr can echo credentials from argv/URLs; classify fixed patterns without exposing matched text.
@@ -2024,7 +2043,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     });
   });
 
-  const executeRaw: GitVcsDriver.GitVcsDriver["Service"]["execute"] = Effect.fnUntraced(
+  const executeRaw: (
+    input: ExecuteInput,
+  ) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError> = Effect.fnUntraced(
     function* (input) {
       const commandInput = {
         ...input,
@@ -2064,7 +2085,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ...trace2Monitor.env,
         };
         const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
-        const limits = yield* hookLimits(input);
+        const program = input.program ?? "git";
+        const limits = program === "git" ? yield* hookLimits(input) : undefined;
         // Git reads these from the environment since 2.31, well before it had configured hooks.
         const env = { ...serverEnv };
         for (const name of limits?.off ?? []) {
@@ -2076,15 +2098,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ? commandInput.args
             : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
-        const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
+        const resolved = yield* resolveSpawnCommand(program, [], { env: spawnEnv });
         const spawnError = (cause: unknown) =>
           new GitCommandError({
             ...gitCommandContext(commandInput),
-            detail: "Failed to spawn Git process.",
+            detail:
+              program === "git"
+                ? "Failed to spawn Git process."
+                : `Failed to start ${program}. Install Worktrunk, or set Settings → Worktrees → Worktree manager to Git.`,
             cause,
           });
         // cmd wrappers truncate multiline commits; leave git.cmd handling to Node lookup.
-        const executable = resolved.shell ? "git" : resolved.command;
+        const executable = resolved.shell ? program : resolved.command;
         // Git would otherwise inherit the server's own score, which `t3 service protect` lowers.
         const [spawnCommand, spawnCommandArgs] =
           input.raisesOomScore && hostPlatform === "linux"
@@ -2263,7 +2288,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // subfolders of one repository) fail with "Cannot fast-forward to multiple branches".
   const withPullLock = makeRepositoryLock();
 
-  const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
+  const execute = (input: ExecuteInput) =>
     executeRaw(input).pipe(
       withMetrics({
         counter: gitCommandsTotal,
@@ -11603,6 +11628,63 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
   const earlyWorktrees = new Map<string, ReturnType<typeof makeEarlyWorktree>>();
 
+  const isRecordedWorktree: GitVcsDriver.GitVcsDriver["Service"]["isRecordedWorktree"] = (input) =>
+    readConfigValue(input.cwd, worktreeManagerConfigKey(path.resolve(input.cwd, input.path))).pipe(
+      Effect.map((value) => value === "worktrunk"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const addWorktrunkWorktree = Effect.fn("addWorktrunkWorktree")(function* (
+    cwd: string,
+    branch: string,
+    requestedPath: string | null,
+  ) {
+    const args = [
+      ...(requestedPath === null
+        ? []
+        : [
+            "--config-set",
+            `worktree-path = "${requestedPath.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`,
+          ]),
+      "switch",
+      "--no-cd",
+      "--format",
+      "json",
+      branch,
+    ];
+    const result = yield* execute({
+      operation: "GitVcsDriver.createWorktree.worktrunk",
+      cwd,
+      args,
+      program: worktrunkCommand(hostPlatform),
+      allowNonZeroExit: true,
+      timeoutMs: null,
+    });
+    const created =
+      result.exitCode === 0
+        ? decodeWorktrunkSwitchResult(result.stdout.trim().split("\n").at(-1) ?? "")
+        : null;
+    if (created === null || Result.isFailure(created)) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.createWorktree.worktrunk",
+        command: "wt switch",
+        cwd,
+        argumentCount: args.length,
+        ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+        detail: worktrunkFailureDetail(result.stderr, "wt switch failed"),
+        stdoutLength: result.stdout.length,
+        stderrLength: result.stderr.length,
+      });
+    }
+    const worktreePath = path.resolve(cwd, created.success.path);
+    yield* writeConfigValue({
+      cwd,
+      key: worktreeManagerConfigKey(worktreePath),
+      value: "worktrunk",
+    });
+    return worktreePath;
+  });
+
   const createWorktree = Effect.fn("createWorktree")(function* (
     input: VcsCreateWorktreeInput,
     options: GitVcsDriver.CreateWorktreeOptions | undefined,
@@ -11666,9 +11748,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const newRefName = input.newRefName;
     // Read sparse patterns before the branch exists so a missing pattern file leaves nothing behind.
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
-    const { rawWorktreePath, sparsePatterns, addHelp } = yield* Effect.all(
+    const viaGit =
+      options?.manager !== "worktrunk" &&
+      (input.path == null || !(yield* isRecordedWorktree({ cwd: input.cwd, path: input.path })));
+    const { gitPath, sparsePatterns, addHelp, onLocalBranch } = yield* Effect.all(
       {
-        rawWorktreePath: resolveWorktreePath,
+        gitPath: viaGit ? resolveWorktreePath : Effect.succeed(null),
         sparsePatterns: readWorktreeSparsePatterns(input.cwd, input.refName),
         addHelp: newRefName
           ? executeGit(
@@ -11678,11 +11763,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               { allowNonZeroExit: true },
             )
           : Effect.succeed(null),
+        onLocalBranch:
+          viaGit || newRefName
+            ? Effect.succeed(true)
+            : executeGit(
+                "GitVcsDriver.createWorktree.isLocalBranch",
+                input.cwd,
+                ["show-ref", "--verify", "--quiet", `refs/heads/${input.refName}`],
+                { allowNonZeroExit: true },
+              ).pipe(Effect.map((result) => result.exitCode === 0)),
       },
       { concurrency: "unbounded" },
     );
+    // Worktrunk makes a new branch from any other target, reads `{` in a path as a template, and
+    // has no sparse checkout.
+    const useWorktrunk =
+      !viaGit && sparsePatterns === null && onLocalBranch && !input.path?.includes("{");
+    const rawWorktreePath = useWorktrunk ? null : (gitPath ?? (yield* resolveWorktreePath));
     const lockReason =
-      addHelp && `${addHelp.stdout}\n${addHelp.stderr}`.includes("--reason")
+      !useWorktrunk && addHelp && `${addHelp.stdout}\n${addHelp.stderr}`.includes("--reason")
         ? `t3-create-${yield* random.uuidV4()}`
         : undefined;
 
@@ -11716,7 +11815,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const checkoutWorkers = configuredCheckoutWorkers ?? defaultCheckoutWorkers(hostPlatform);
     // The cache clones a full checkout, so a sparse worktree uses Git's own checkout.
     const fastCheckout =
-      checkoutCache !== undefined && options?.fastCheckout === true && sparsePatterns === null;
+      checkoutCache !== undefined &&
+      options?.fastCheckout === true &&
+      sparsePatterns === null &&
+      !useWorktrunk;
     const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
     // Each is set inside the uninterruptible step it records: a pending cancel surfaces as it ends,
     // so the cleanup below never deletes a branch this call did not create.
@@ -11744,8 +11846,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }
         // Later steps run git inside the worktree, so resolve a relative path the way
         // worktree add does.
-        let worktreePath = path.resolve(input.cwd, rawWorktreePath);
-        if (input.path == null) {
+        let worktreePath =
+          rawWorktreePath === null
+            ? yield* addWorktrunkWorktree(input.cwd, checkoutRef, input.path ?? null)
+            : path.resolve(input.cwd, rawWorktreePath);
+        if (input.path == null && rawWorktreePath !== null) {
           // The name is stable per branch, so a folder left by an earlier worktree must not block it.
           const basePath = worktreePath;
           for (
@@ -11756,7 +11861,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             worktreePath = `${basePath}-${suffix}`;
           }
         }
-        const early = input.path == null ? earlyWorktrees.get(input.cwd) : undefined;
+        const early =
+          input.path == null && !useWorktrunk ? earlyWorktrees.get(input.cwd) : undefined;
         if (early && newRefName) {
           const ref = `refs/heads/${newRefName}`;
           const git = (cwd: string, ...args: string[]) =>
@@ -11853,23 +11959,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 ),
               );
         const cloned = yield* (
-          fastCheckout
-            ? checkoutCache
-                .create({
-                  prepared: options?.preparedCheckout,
-                  cwd: input.cwd,
-                  worktreePath,
-                  refName: checkoutRef,
-                  checkoutWorkers,
-                  lockReason,
-                })
-                .pipe(
-                  Effect.filterOrElse(
-                    (created) => created !== null,
-                    () => stockCheckout.pipe(Effect.as(null)),
-                  ),
-                )
-            : stockCheckout.pipe(Effect.as(null))
+          useWorktrunk
+            ? Effect.succeed(null)
+            : fastCheckout
+              ? checkoutCache
+                  .create({
+                    prepared: options?.preparedCheckout,
+                    cwd: input.cwd,
+                    worktreePath,
+                    refName: checkoutRef,
+                    checkoutWorkers,
+                    lockReason,
+                  })
+                  .pipe(
+                    Effect.filterOrElse(
+                      (created) => created !== null,
+                      () => stockCheckout.pipe(Effect.as(null)),
+                    ),
+                  )
+              : stockCheckout.pipe(Effect.as(null))
         ).pipe(
           Effect.tap(sparseCheckout),
           Effect.tap(
@@ -12068,7 +12176,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       earlyWorktrees.set(cwd, early);
       const detached = { cwd, refName: commitSha, path: folder };
       // Git cannot move a worktree whose submodules are checked out; the thread's own launch does it.
-      const ahead = { ...options, submodules: "none" } as const;
+      const ahead = { ...options, manager: "git", submodules: "none" } as const;
       yield* createWorktree(detached, ahead, readGitCommonDir(cwd)).pipe(
         Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
         Effect.andThen(
@@ -12753,6 +12861,44 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return empty && (yield* removeEmptyDirectory(target));
   });
 
+  const removeWorktrunkWorktree = Effect.fn("removeWorktrunkWorktree")(function* (
+    cwd: string,
+    target: string,
+    force: boolean,
+  ) {
+    const args = [
+      "remove",
+      "--foreground",
+      "--no-delete-branch",
+      "--format",
+      "json",
+      ...(force ? ["--force"] : []),
+      target,
+    ];
+    const result = yield* execute({
+      operation: "GitVcsDriver.removeWorktree.worktrunk",
+      cwd,
+      args,
+      program: worktrunkCommand(hostPlatform),
+      allowNonZeroExit: true,
+      timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
+    });
+    if (result.exitCode === 0) return;
+    if (!(yield* fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false)))) {
+      return yield* pruneWorktrees({ cwd, path: target });
+    }
+    return yield* new GitCommandError({
+      operation: "GitVcsDriver.removeWorktree.worktrunk",
+      command: "wt remove",
+      cwd,
+      argumentCount: args.length,
+      ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
+      detail: worktrunkFailureDetail(result.stderr, "wt remove failed"),
+      stdoutLength: result.stdout.length,
+      stderrLength: result.stderr.length,
+    });
+  });
+
   const removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = Effect.fn(
     "removeWorktree",
   )(function* (input) {
@@ -12761,6 +12907,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     // in removeLinkedWorktree, and the leftover cleanup below on one directory.
     const target = path.resolve(input.cwd, input.path);
     yield* FiberMap.remove(indexRefreshes, target);
+    if (yield* isRecordedWorktree({ cwd: input.cwd, path: target })) {
+      return yield* removeWorktrunkWorktree(input.cwd, target, input.force === true);
+    }
     const result = yield* removeLinkedWorktree({
       operation: "GitVcsDriver.removeWorktree",
       cwd: input.cwd,
@@ -13485,6 +13634,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     removeWorktree: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, removeWorktree(input));
     }),
+    isRecordedWorktree,
     pruneWorktrees: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, pruneWorktrees(input));
     }),
