@@ -13,7 +13,11 @@ import { settingSwitch } from "@t3tools/client-runtime/scoped-switch";
 import type { TextSettingKey } from "@t3tools/client-runtime/settings-text";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type {
+  ThreadEnvMode,
+  WorktreeManager,
+  WorktreeSubmodules,
+} from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   codexMcpToolApprovalKey,
@@ -29,6 +33,9 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
+import { worktrunkMissingAtom } from "../../state/sourceControl";
+import { useAtomValue } from "@effect/atom-react";
+import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
 import { useRef, useState } from "react";
 import { Keyboard, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -128,6 +135,19 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
+const MANAGER_CHOICES: ReadonlyArray<{
+  readonly manager: WorktreeManager;
+  readonly description: string;
+}> = [
+  { manager: "git", description: msg("Create worktrees in the server's worktree folder.") },
+  {
+    manager: "worktrunk",
+    description: msg(
+      "Create and remove worktrees with the wt command, so its configured location and hooks apply.",
+    ),
+  },
+];
+
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
   readonly label: string | Msg;
@@ -211,6 +231,62 @@ export function SettingsWorktreesRouteScreen() {
 
 export function SettingsEnvironmentMaintenanceRouteScreen() {
   return <ServerSettingsDetail page="maintenance" />;
+}
+
+function WorktreeManagerSection(props: {
+  readonly targets: readonly ScopedMobileSettingsTarget[];
+  readonly value: WorktreeManager | null;
+  readonly disabled: boolean;
+  readonly managedReason: string | undefined;
+  readonly mixed: boolean;
+  readonly onChange: (manager: WorktreeManager) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const environments = props.targets.map((target) => target.environment);
+  const missing = useAtomValue(
+    worktrunkMissingAtom(environments.map((environment) => environment.environmentId)),
+  );
+  if (
+    environments.some(
+      ({ serverConfig }) => serverConfig.environment.capabilities.worktreeManager !== true,
+    )
+  )
+    return null;
+  const machines = environments
+    .filter((environment) => missing.includes(environment.environmentId))
+    .map((environment) => environment.label)
+    .join(", ");
+  const title = gt`Worktree manager`;
+  return (
+    <SettingsSection
+      title={
+        props.mixed ? `${title} · ${gt({ context: "values differ across targets" })`Mixed`}` : title
+      }
+      footer={
+        props.managedReason ??
+        (missing.length === 0
+          ? undefined
+          : environments.length === 1
+            ? gt`wt was not found on this machine.`
+            : gt`wt was not found on ${{ machines }}.`)
+      }
+    >
+      {MANAGER_CHOICES.map(({ manager, description }, index) => (
+        <SettingsChoiceRow
+          key={manager}
+          label={WORKTREE_MANAGER_LABELS[manager]}
+          description={m(description)}
+          selected={props.value === manager}
+          separated={index > 0}
+          disabled={
+            props.disabled || (manager === "worktrunk" && missing.length === environments.length)
+          }
+          onPress={() => props.onChange(manager)}
+        />
+      ))}
+    </SettingsSection>
+  );
 }
 
 function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
@@ -791,6 +867,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onChange={(on) => void write({ newWorktreesStartFromOrigin: on })}
                   />
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <WorktreeManagerSection
+                    targets={targets}
+                    value={uniform("worktreeManager")}
+                    disabled={disabledFor("worktreeManager")}
+                    managedReason={managed("worktreeManager")}
+                    mixed={pendingWrites === 0 && isMixed("worktreeManager")}
+                    onChange={(worktreeManager) => write({ worktreeManager })}
+                  />
+                )}
                 {offersFastCheckout ? (
                   <SettingsSection
                     footer={gt`Speed up new worktrees by caching on macOS or preparing them while you type.`}

@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import {
   T3_TOOLS_TITLE,
@@ -16,9 +17,14 @@ import {
   type TextSettingKey,
   textSettingValue,
 } from "@t3tools/client-runtime/settings-text";
+import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type {
+  ThreadEnvMode,
+  WorktreeManager,
+  WorktreeSubmodules,
+} from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -43,6 +49,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { worktrunkMissingAtom } from "../../state/sourceControl.ts";
 import {
   readEnvironmentScope,
   serverEnvironment,
@@ -57,6 +64,7 @@ import { alert, dismissKeyboard, prompt } from "../../ui/uikit.ts";
 import { MERGE_METHOD_LABELS } from "../pull-requests/pullRequestPresentation.ts";
 import {
   ChoiceMenuRow,
+  ChoiceRow,
   Note,
   ScopedToggleRow,
   SETTINGS_SECTION_GAP,
@@ -305,6 +313,78 @@ function AutoSettleDaysField(props: {
         <Icon name="plus" size={14} color={theme.foreground} />
       </Pressable>
     </View>
+  );
+}
+
+const MANAGER_CHOICES: ReadonlyArray<Choice<WorktreeManager>> = [
+  {
+    value: "git",
+    title: WORKTREE_MANAGER_LABELS.git,
+    description: msg("Create worktrees in the server's worktree folder."),
+  },
+  {
+    value: "worktrunk",
+    title: WORKTREE_MANAGER_LABELS.worktrunk,
+    description: msg(
+      "Create and remove worktrees with the wt command, so its configured location and hooks apply.",
+    ),
+  },
+];
+
+function WorktreeManagerSection(props: {
+  readonly targets: readonly ScopedMobileSettingsTarget<SettingsTarget>[];
+  readonly mixed: boolean;
+  readonly value: WorktreeManager | null;
+  readonly disabled: boolean;
+  readonly managedReason: string | undefined;
+  readonly onChange: (manager: WorktreeManager) => void;
+}) {
+  const m = useMessages();
+  const environments = props.targets.map((target) => target.environment);
+  const missing = useAtomValue(
+    worktrunkMissingAtom(environments.map((environment) => environment.environmentId)),
+  );
+  if (
+    environments.some(
+      ({ serverConfig }) => serverConfig.environment.capabilities.worktreeManager !== true,
+    )
+  )
+    return null;
+  const machines = environments
+    .filter((environment) => missing.includes(environment.environmentId))
+    .map((environment) => environment.label)
+    .join(", ");
+  const title = m(msg("Worktree manager"));
+  return (
+    <GroupedSection
+      title={
+        props.mixed
+          ? `${title} · ${m(msg({ context: "values differ across targets" })`Mixed`)}`
+          : title
+      }
+      {...footerOf(
+        props.managedReason ??
+          (missing.length === 0
+            ? undefined
+            : environments.length === 1
+              ? m(msg("wt was not found on this machine."))
+              : m(msg`wt was not found on ${{ machines }}.`)),
+      )}
+    >
+      {MANAGER_CHOICES.map((choice) => (
+        <ChoiceRow
+          key={choice.value}
+          title={m(choice.title)}
+          description={m(choice.description)}
+          selected={props.value === choice.value}
+          disabled={
+            props.disabled ||
+            (choice.value === "worktrunk" && missing.length === environments.length)
+          }
+          onPress={() => props.onChange(choice.value)}
+        />
+      ))}
+    </GroupedSection>
   );
 }
 
@@ -1033,6 +1113,16 @@ export function ServerSettingsScreen() {
                 m(msg("Use the latest remote commit")),
               )}
             </GroupedSection>
+            {projectSelected ? null : (
+              <WorktreeManagerSection
+                targets={targets}
+                mixed={!pending && uniform("worktreeManager") === null}
+                value={uniform("worktreeManager")}
+                disabled={disabledFor("worktreeManager")}
+                managedReason={managed("worktreeManager")}
+                onChange={(worktreeManager) => write({ worktreeManager })}
+              />
+            )}
             <GroupedSection
               separated
               {...footerOf(
