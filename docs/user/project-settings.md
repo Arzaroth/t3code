@@ -10,6 +10,10 @@ In **Settings → Worktrees**, choose branch naming, submodule depth and the loc
 
 For sparse checkout set `worktreeSparsePatternsPath` in `t3.json` to a repo-relative file of non-cone Git patterns (Git 2.35+). Select **Skip** for submodules to avoid initializing excluded ones. See [multi-repo projects](./multi-repo-projects.md).
 
+Under **Worktree manager**, select a machine to change how it creates worktrees. Git is the default. Install the selected tool on that machine and make sure it is on the server's `PATH`. **Fast worktree checkout** applies only to Git.
+
+- **[Worktrunk](https://worktrunk.dev)** uses your configured path and hooks for creation and removal. Install `wt` on the server (`git-wt` on Windows). Review repository hooks in `.config/wt.toml` and run `wt config approvals add` in the repository before using them. Git handles detached commits and sparse checkouts in the usual worktree location. Existing Worktrunk checkouts keep using Worktrunk for cleanup and recreation if you switch back to Git.
+
 ### Storage cleanup
 
 **Settings → Worktrees → Cleanup** is off by default. Choose inactivity, settlement or merge rules. **Settings → Maintenance → Cleanup → Delete now** runs them immediately. Active sessions and shared worktrees are protected.
