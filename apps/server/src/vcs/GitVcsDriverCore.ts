@@ -11702,6 +11702,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return worktreePath;
   });
 
+  const isCloveCloneGone = Effect.fn("isCloveCloneGone")(function* (cwd: string, name: string) {
+    const listed = yield* execute({
+      operation: "GitVcsDriver.cloveList",
+      cwd,
+      args: ["--json", "list", "--fast"],
+      program: "clove",
+      allowNonZeroExit: true,
+    });
+    const clones = listed.exitCode === 0 ? decodeCloveList(listed.stdout) : null;
+    return (
+      clones !== null &&
+      Result.isSuccess(clones) &&
+      !clones.success.some((entry) => entry.name === name)
+    );
+  });
+
   const addCloveWorktree = Effect.fn("addCloveWorktree")(function* (
     cwd: string,
     branch: string,
@@ -11724,19 +11740,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (found !== null && Result.isSuccess(found)) {
         return yield* record(path.resolve(cwd, found.success.path));
       }
-      const listed = yield* execute({
-        operation: "GitVcsDriver.createWorktree.cloveList",
-        cwd,
-        args: ["--json", "list", "--fast"],
-        program: "clove",
-        allowNonZeroExit: true,
-      });
-      const clones = listed.exitCode === 0 ? decodeCloveList(listed.stdout) : null;
-      if (
-        clones === null ||
-        Result.isFailure(clones) ||
-        clones.success.some((entry) => entry.name === clone.name)
-      ) {
+      if (!(yield* isCloveCloneGone(cwd, clone.name))) {
         return yield* new GitCommandError({
           operation: "GitVcsDriver.createWorktree.cloveMount",
           command: "clove path",
@@ -13094,7 +13098,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
     });
     if (result.exitCode === 0) return;
-    if (!(yield* fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false)))) {
+    // An unmounted clone has no folder either, so only Clove can tell that it is gone.
+    if (
+      !(yield* fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false))) &&
+      (yield* isCloveCloneGone(cwd, name))
+    ) {
       return yield* pruneWorktrees({ cwd, path: target });
     }
     return yield* new GitCommandError({
