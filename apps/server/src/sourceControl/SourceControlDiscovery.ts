@@ -9,9 +9,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
 import { refreshPathFromLoginShell } from "../os-jank.ts";
+import { worktrunkCommand } from "../vcs/GitVcsDriverCore.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import {
   detailFromCause,
@@ -75,6 +77,7 @@ export class SourceControlDiscovery extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const platform = yield* HostProcess.Platform;
   const process = yield* VcsProcess.VcsProcess;
   const sourceControlProviders = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -161,6 +164,7 @@ export const make = Effect.gen(function* () {
             { concurrency: "unbounded" },
           ),
           sourceControlProviders: sourceControlProviders.discover,
+          worktrunkAvailable: isExecutableOnPath(worktrunkCommand(platform)),
         },
         { concurrency: "unbounded" },
       ),
