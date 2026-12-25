@@ -60,6 +60,9 @@ import { REMOVAL_MARK, undoStoppedRemoval } from "./worktreeRemoval.ts";
 
 const encodeGitCommandError = Schema.encodeEffect(Schema.fromJsonString(GitCommandError));
 const decodeVcsRef = Schema.decodeUnknownSync(VcsRef);
+const encodeWorktrunkSwitch = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Struct({ path: Schema.String })),
+);
 const decodeVcsListRefsResult = Schema.decodeUnknownSync(VcsListRefsResult);
 
 const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
@@ -9975,6 +9978,132 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           }
           assert.equal(paths.size, 4);
         }),
+    );
+
+    it.effect("creates, records, and removes worktrees through Worktrunk", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const wtHome = yield* makeTmpDir("wt-home-");
+        const calls = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([]);
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const runGit = (args: ReadonlyArray<string>) =>
+          delegate
+            .spawn(ChildProcess.make("git", [...args], { cwd }))
+            .pipe(Effect.flatMap((handle) => handle.exitCode));
+        // Stands in for wt: placement from its config, worktree changes through Git.
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (!ChildProcess.isStandardCommand(command) || command.command !== "wt")
+              return yield* delegate.spawn(command);
+            const args = command.args.map(String);
+            yield* Ref.update(calls, (all) => [...all, args]);
+            const target = args.at(-1) ?? "";
+            if (target === "feature/unapproved")
+              return makeFailedHandle(
+                "▲ repo needs approval to execute 1 command:\n✗ Cannot prompt for approval in non-interactive environment\n↳ To skip prompts in CI/CD, add --yes; to pre-approve commands, run wt config approvals add\n",
+              );
+            if (args.includes("remove")) {
+              yield* runGit(["worktree", "remove", "--force", target]);
+              return makeSuccessfulHandle("[]");
+            }
+            const override = args.includes("--config-set")
+              ? args[args.indexOf("--config-set") + 1]
+              : undefined;
+            const path =
+              override === undefined
+                ? pathService.join(wtHome, target.replace(/\//g, "-"))
+                : override.slice('worktree-path = "'.length, -1).replaceAll("\\\\", "\\");
+            yield* runGit(["worktree", "add", path, target]);
+            return makeSuccessfulHandle(`${encodeWorktrunkSwitch({ path })}\n`);
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+
+        const ready = yield* Deferred.make<string>();
+        const early = yield* driver
+          .createWorktree(
+            { cwd, path: null, refName: initialBranch, ahead: true },
+            {
+              manager: "worktrunk",
+              progress: { onWorktreeClaimed: (claimed) => Deferred.succeed(ready, claimed) },
+            },
+          )
+          .pipe(Effect.forkChild);
+        const earlyPath = yield* Deferred.await(ready);
+        const created = yield* driver.createWorktree(
+          { cwd, path: null, refName: initialBranch, newRefName: "feature/wt" },
+          { manager: "worktrunk" },
+        );
+        const worktreePath = pathService.join(wtHome, "feature-wt");
+        assert.equal(created.worktree.path, worktreePath);
+        assert.isTrue(yield* fileSystem.exists(earlyPath));
+        yield* Fiber.interrupt(early);
+        assert.deepEqual((yield* Ref.get(calls))[0], [
+          "switch",
+          "--no-cd",
+          "--format",
+          "json",
+          "feature/wt",
+        ]);
+        assert.equal(yield* driver.isRecordedWorktree({ cwd, path: worktreePath }), true);
+
+        const detached = yield* driver.createWorktree(
+          {
+            cwd,
+            path: pathService.join(wtHome, "detached"),
+            refName: yield* git(cwd, ["rev-parse", "HEAD"]),
+          },
+          { manager: "worktrunk" },
+        );
+        assert.equal((yield* Ref.get(calls)).length, 1);
+        assert.equal(
+          yield* driver.isRecordedWorktree({ cwd, path: detached.worktree.path }),
+          false,
+        );
+
+        yield* git(worktreePath, ["switch", "-c", "feature/resume"]);
+        yield* driver.removeKeepingHead(
+          { path: worktreePath, branch: "feature/wt" },
+          driver.removeWorktree({ cwd, path: worktreePath }),
+        );
+        assert.equal(yield* fileSystem.exists(worktreePath), false);
+        assert.deepEqual((yield* Ref.get(calls))[1], [
+          "remove",
+          "--foreground",
+          "--no-delete-branch",
+          "--format",
+          "json",
+          worktreePath,
+        ]);
+
+        const saved = yield* driver.findSavedWorktreeHead({ cwd, path: worktreePath });
+        assert.ok(saved);
+        yield* driver.createWorktree(
+          { cwd, path: worktreePath, refName: saved.refName },
+          { manager: "git" },
+        );
+        assert.equal(yield* git(worktreePath, ["branch", "--show-current"]), "feature/resume");
+        assert.deepEqual((yield* Ref.get(calls))[2]?.slice(0, 2), [
+          "--config-set",
+          `worktree-path = "${worktreePath.replaceAll("\\", "\\\\")}"`,
+        ]);
+        assert.equal(yield* fileSystem.exists(worktreePath), true);
+
+        const unapproved = yield* driver
+          .createWorktree(
+            { cwd, path: null, refName: initialBranch, newRefName: "feature/unapproved" },
+            { manager: "worktrunk" },
+          )
+          .pipe(Effect.flip);
+        assert.match(unapproved.detail, /run wt config approvals add/);
+        assert.notMatch(unapproved.detail, /--yes/);
+      }),
     );
 
     it.effect("resolves the submodule mode from the option, then t3.json", () =>
