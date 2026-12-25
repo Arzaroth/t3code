@@ -1760,13 +1760,18 @@ const make = Effect.gen(function* () {
     });
     const worktreePathReason = Effect.fn("StorageCleanup.worktreePathReason")(function* (
       worktreePath: string,
+      workspaceRoot: string | null,
     ) {
       // Allow symlinked parents, never a symlinked worktree directory.
       const realPath = yield* fs.realPath(worktreePath);
       const realParent = yield* fs.realPath(path.dirname(worktreePath));
       if (realPath !== path.join(realParent, path.basename(worktreePath)))
         return "worktree is a symbolic link";
-      if (!roots.some((root) => inside(root, realPath)))
+      if (
+        !roots.some((root) => inside(root, realPath)) &&
+        (workspaceRoot === null ||
+          !(yield* git.isRecordedWorktree({ cwd: workspaceRoot, path: worktreePath })))
+      )
         return "outside the managed worktree folder";
       const linked = yield* isLinkedWorktree(worktreePath).pipe(
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
@@ -1828,7 +1833,7 @@ const make = Effect.gen(function* () {
       ) {
         const gitlinks: Gitlink[] = [];
         const moved =
-          (yield* worktreePathReason(checkoutPath)) ??
+          (yield* worktreePathReason(checkoutPath, null)) ??
           ((yield* branchChanged(checkoutPath, undefined, mergedHead))
             ? "repository or branch changed"
             : null);
@@ -2309,7 +2314,7 @@ const make = Effect.gen(function* () {
         ) {
           const blocked = Effect.fnUntraced(function* (fresh: boolean) {
             return (
-              (yield* worktreePathReason(checkoutPath)) !== null ||
+              (yield* worktreePathReason(checkoutPath, project.workspaceRoot)) !== null ||
               // A lock asks Git to leave the worktree alone, and removal honors it.
               (yield* fs.exists(path.join(yield* worktreeAdminDir(checkoutPath), "locked"))) ||
               (yield* blockedSinceCheck(fresh)) !== null ||
@@ -2539,7 +2544,7 @@ const make = Effect.gen(function* () {
         const checkoutKey = `${thread.projectId}\0${thread.branch}\0${worktreeKey}`;
         const dirtyReason = dirtyWorktrees.get(checkoutKey);
         if (dirtyReason !== undefined) return keep(dirtyReason);
-        const pathReason = yield* worktreePathReason(worktreePath);
+        const pathReason = yield* worktreePathReason(worktreePath, project.workspaceRoot);
         if (pathReason !== null) return keep(pathReason);
         if (
           yield* containsProjectRoot(
@@ -2842,7 +2847,7 @@ const make = Effect.gen(function* () {
         yield* withWorkspaceLease(
           worktreePath,
           Effect.gen(function* () {
-            const pathReason = yield* worktreePathReason(worktreePath);
+            const pathReason = yield* worktreePathReason(worktreePath, project.workspaceRoot);
             if (pathReason !== null) return keep(pathReason);
             const blockedWhileMeasuring = yield* blockedSinceCheck(true);
             if (blockedWhileMeasuring !== null) return keep(blockedWhileMeasuring);
@@ -2870,16 +2875,24 @@ const make = Effect.gen(function* () {
             }
             const repository = yield* worktreeRepository(worktreePath);
             const adminDir = yield* worktreeAdminDir(worktreePath);
-            const removal = removeLinkedWorktree({
-              operation: "StorageCleanup.cleanupGit",
-              cwd: repository,
-              worktreePath,
-              // Git requires force for submodules; recursive checks above cannot make removal atomic.
-              force: submodules.force,
-              allowUntracked: settings.worktreeKeepWhen === "tracked-changes",
-              execute: git.execute,
-              run: cleanupGit,
-            }).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
+            // Git requires force for submodules; recursive checks above cannot make removal atomic.
+            const removal = (
+              (yield* git.isRecordedWorktree({ cwd: repository, path: worktreePath }))
+                ? git.removeWorktree({
+                    cwd: repository,
+                    path: worktreePath,
+                    force: submodules.force,
+                  })
+                : removeLinkedWorktree({
+                    operation: "StorageCleanup.cleanupGit",
+                    cwd: repository,
+                    worktreePath,
+                    force: submodules.force,
+                    allowUntracked: settings.worktreeKeepWhen === "tracked-changes",
+                    execute: git.execute,
+                    run: cleanupGit,
+                  })
+            ).pipe(Effect.tapError(() => noteLeftover(adminDir, entry)));
             yield* deleted
               ? removal
               : git.removeKeepingHead({ path: worktreePath, branch: thread.branch }, removal);

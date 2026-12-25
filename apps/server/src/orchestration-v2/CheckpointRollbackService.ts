@@ -357,13 +357,17 @@ export const layer: Layer.Layer<
           restoreFiles &&
           (yield* fileSystem.exists(worktreePath)) &&
           !(yield* fileSystem.exists(path.join(worktreePath, ".git")));
-        if (
-          (leftover || !(yield* fileSystem.exists(worktreePath))) &&
-          (yield* isManagedWorktreePath(worktreePath))
-        ) {
-          yield* ensureProviderCanOpen;
+        if (leftover || !(yield* fileSystem.exists(worktreePath))) {
           const project = yield* projects.get(context.thread.projectId);
-          if (Option.isSome(project)) {
+          if (
+            Option.isSome(project) &&
+            ((yield* isManagedWorktreePath(worktreePath)) ||
+              (yield* gitWorkflow.isRecordedWorktree({
+                cwd: project.value.workspaceRoot,
+                path: worktreePath,
+              })))
+          ) {
+            yield* ensureProviderCanOpen;
             const recreate = recreateCheckout({
               cwd: project.value.workspaceRoot,
               worktreePath,
