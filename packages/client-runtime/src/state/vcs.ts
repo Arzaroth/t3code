@@ -597,7 +597,9 @@ export function createWorktreeWhileTyping(
   startFromOrigin: boolean,
 ): void {
   const on =
-    config?.settings.fastWorktreeCheckout && config.environment.capabilities.createWorktreeAhead;
+    config?.settings.fastWorktreeCheckout &&
+    config.settings.worktreeManager === "git" &&
+    config.environment.capabilities.createWorktreeAhead;
   if (!on || !project || !refName) return;
   const input = { cwd: project.workspaceRoot, refName, startFromOrigin, path: null, ahead: true };
   const target = { environmentId: project.environmentId, input };
