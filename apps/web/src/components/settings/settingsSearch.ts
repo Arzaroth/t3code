@@ -305,6 +305,13 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "worktree-manager",
+    title: msg("Worktree manager"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    searchTerms: [msg("worktree manager worktrunk wt git hooks create remove")],
+  },
+  {
     id: "storage-worktrees-location",
     title: msg("Worktree location"),
     to: "/settings/worktrees",

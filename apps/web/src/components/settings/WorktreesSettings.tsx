@@ -13,7 +13,11 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { WorktreeCleanupSection, WorktreesDirectoryRow } from "./StorageSettings";
+import {
+  WorktreeCleanupSection,
+  WorktreeManagerRow,
+  WorktreesDirectoryRow,
+} from "./StorageSettings";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 function StartFromRemoteRow() {
@@ -101,6 +105,7 @@ export function WorktreesSettingsPanel() {
         id="worktree-creation"
         title={gt({ context: "settings section about creating worktrees" })`Creation`}
       >
+        {!isProjectScope && <WorktreeManagerRow />}
         {!isProjectScope && <WorktreesDirectoryRow />}
         <StartFromRemoteRow />
         <AdvancedSettings

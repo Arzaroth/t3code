@@ -21,12 +21,14 @@ import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "../../state/e
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { worktrunkMissingAtom } from "../../state/sourceControl";
 import { environmentThreadShells } from "../../state/threads";
 import { useThreadTitle } from "../../state/threadTitles";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WORKTREE_KEEP_WHEN } from "@t3tools/client-runtime/worktree-cleanup-settings";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { WORKTREE_MANAGER_LABELS } from "@t3tools/client-runtime/state/worktree-managers";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useDebouncedValue } from "../../state/queries";
 import { AnimatedHeight } from "../AnimatedHeight";
@@ -71,6 +73,7 @@ export function WorktreesDirectoryRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["worktreesDirectory"]);
+  const managerMixed = useScopedSettingsMixed(["worktreeManager"]);
   const edited = useRef(false);
   const draft = useRef("");
   if (
@@ -85,7 +88,11 @@ export function WorktreesDirectoryRow() {
   return (
     <SettingsRow
       {...setting("storage-worktrees-location")}
-      description={gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`}
+      description={
+        !managerMixed && settings.worktreeManager === "worktrunk"
+          ? gt`Used only for checkouts Worktrunk can't create, such as a detached commit or a sparse checkout. Worktrunk's own configuration decides where other worktrees go. Leave empty to use the T3 home folder.`
+          : gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`
+      }
       serverScoped
       settingKeys={["worktreesDirectory"]}
       resetAction={
@@ -120,6 +127,76 @@ export function WorktreesDirectoryRow() {
             edited.current = false;
           }}
         />
+      }
+    />
+  );
+}
+
+export function WorktreeManagerRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { connectedEnvironments, targets } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["worktreeManager"]);
+  const missing = useAtomValue(worktrunkMissingAtom(targets.map((target) => target.environmentId)));
+  const missingLabels = missing.flatMap((environmentId) => {
+    const environment = connectedEnvironments.find(
+      (candidate) => candidate.environmentId === environmentId,
+    );
+    return environment ? [settingsScopeEnvironmentLabel(environment, connectedEnvironments)] : [];
+  });
+  if (
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.worktreeManager !== true,
+    )
+  )
+    return null;
+
+  return (
+    <SettingsRow
+      {...setting("worktree-manager")}
+      description={`${gt`Worktrunk creates and removes worktrees with the wt command, so its configured location and hooks apply. Worktree location then only covers checkouts Worktrunk can't create.`}${
+        missing.length === 0
+          ? ""
+          : targets.length === 1
+            ? ` ${gt`wt was not found on this machine.`}`
+            : ` ${gt`wt was not found on ${{ machines: missingLabels.join(", ") }}.`}`
+      }`}
+      serverScoped
+      settingKeys={["worktreeManager"]}
+      resetAction={
+        mixed || settings.worktreeManager !== "git" ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset worktree manager to default`}
+            onClick={() => updateSettings({ worktreeManager: "git" })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={mixed ? null : settings.worktreeManager}
+          onValueChange={(next) => {
+            if (next === "git" || next === "worktrunk") updateSettings({ worktreeManager: next });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt`Worktree manager`}>
+            <SelectValue>
+              {mixed
+                ? gt({ context: "values differ across targets" })`Mixed`
+                : WORKTREE_MANAGER_LABELS[settings.worktreeManager]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            <SelectItem value="git">{WORKTREE_MANAGER_LABELS.git}</SelectItem>
+            <SelectItem
+              value="worktrunk"
+              disabled={missing.length > 0 && missing.length === targets.length}
+            >
+              {WORKTREE_MANAGER_LABELS.worktrunk}
+            </SelectItem>
+          </SelectPopup>
+        </Select>
       }
     />
   );
